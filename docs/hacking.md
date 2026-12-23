@@ -22,7 +22,7 @@ pio run -t erase        # wipe the whole flash, including saved settings
 
 The first build downloads the toolchain and libraries, which takes a few minutes. PlatformIO needs Python 3.10 or newer; the VS Code extension brings its own.
 
-The Claude Deck firmware runs the USB port as a keyboard plus serial port. An upload first reboots it into the bootloader, and the port name changes; PlatformIO handles that. If an upload can't connect, hold BOOT while plugging in the cable.
+The Claude Deck firmware runs the USB port as a keyboard plus serial port. It restarts into the bootloader when a flashing tool asks for it, so uploads don't need the BOOT button; `src/usb_flash.cpp` explains how. Keep that working when you change anything about USB: to reach the BOOT button, users have to open the case. If the firmware crashes at boot and an upload can't connect, hold BOOT while plugging in the cable.
 
 ## Board settings
 

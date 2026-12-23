@@ -25,7 +25,7 @@ It runs over WiFi only. Nothing needs to be installed on the computer except a C
 
 ## 1. Flash the firmware
 
-Download a release image and flash it as described in the [README](../README.md#get-started), or build it: `firmware/claude-deck/` is a PlatformIO project. In VS Code, open `Play_Deck.code-workspace` from the repo root, switch to the "Claude Deck firmware" project and click Upload. From a terminal, run `pio run -t upload` in `firmware/claude-deck/`. Libraries are pinned in `platformio.ini`, so there's nothing to install by hand. The deck's USB runs TinyUSB (serial port plus keyboard), so an upload first reboots it into the bootloader by opening the port at 1200 baud, and the port name changes for the upload; PlatformIO handles that. If an upload can't connect, for example because the firmware crashes at boot, hold BOOT while plugging in the cable and upload again.
+Download a release image and flash it as described in the [README](../README.md#get-started), or build it: `firmware/claude-deck/` is a PlatformIO project. In VS Code, open `Play_Deck.code-workspace` from the repo root, switch to the "Claude Deck firmware" project and click Upload. From a terminal, run `pio run -t upload` in `firmware/claude-deck/`. Libraries are pinned in `platformio.ini`, so there's nothing to install by hand. The deck restarts into its bootloader by itself for an upload. If an upload can't connect, for example because the firmware crashes at boot, hold BOOT while plugging in the cable and upload again.
 
 It's independent of the Spotify firmware and keeps its own WiFi network and pairing code in NVS. Uploading either firmware with PlatformIO leaves the other's settings alone, so you can switch back and forth.
 

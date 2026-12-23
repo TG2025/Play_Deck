@@ -17,6 +17,7 @@
 #include "deck_state.h"
 #include "deck_server.h"
 #include "keyboard.h"
+#include "usb_flash.h"
 #include "game.h"
 
 #ifndef FW_VERSION
@@ -61,6 +62,7 @@ static void serialPoll() {
 
 void loop() {
   serialPoll();
+  usbFlashLoop();
   netLoop();
   inputPoll();
   kbLoop();

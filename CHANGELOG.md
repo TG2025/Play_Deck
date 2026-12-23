@@ -24,4 +24,5 @@ First public release.
 - Approve or deny permission requests with the buttons
 - Hold to talk, stop, and sending prompts from the deck
 - The pet and the Bug Hop game
+- Flashing over USB without the BOOT button
 - Claude Code plugin with `/playdeck:setup` and `/playdeck:pair`
