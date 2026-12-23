@@ -1,0 +1,93 @@
+name: Release
+
+# Runs when a firmware tag is pushed: spotify-v1.2.3 or claude-deck-v1.2.3.
+# Builds that firmware with the version compiled in and publishes a GitHub release.
+on:
+  push:
+    tags:
+      - "spotify-v*"
+      - "claude-deck-v*"
+
+permissions:
+  contents: write        # create the release
+  id-token: write        # sign the build provenance attestation
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # all tags, to find the previous release of this firmware
+
+      - name: Read the tag
+        id: meta
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          case "$TAG" in
+            spotify-v*)     name=spotify;     env=playdeck;    title="Music controller for Spotify" ;;
+            claude-deck-v*) name=claude-deck; env=claude_deck; title="Claude Deck" ;;
+            *) echo "Unexpected tag $TAG"; exit 1 ;;
+          esac
+          version="${TAG#"$name"-v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "Version '$version' is not of the form 1.2.3 or 1.2.3-beta.1"; exit 1
+          fi
+          previous="$(git tag --list "$name-v*" --sort=-v:refname | grep -vx "$TAG" | head -n 1 || true)"
+          {
+            echo "name=$name"
+            echo "env=$env"
+            echo "title=$title"
+            echo "version=$version"
+            echo "previous=$previous"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ steps.meta.outputs.name }}-${{ hashFiles(format('firmware/{0}/platformio.ini', steps.meta.outputs.name)) }}
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build
+        env:
+          NAME: ${{ steps.meta.outputs.name }}
+          ENV: ${{ steps.meta.outputs.env }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          export PLATFORMIO_BUILD_FLAGS="-DFW_VERSION=\\\"$VERSION\\\""
+          pio run -d "firmware/$NAME" -e "$ENV"
+          mkdir dist
+          cp "firmware/$NAME/.pio/build/$ENV/firmware.factory.bin" "dist/playdeck-$NAME-$VERSION.bin"
+          cd dist && sha256sum ./*.bin | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.bin
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          NAME: ${{ steps.meta.outputs.name }}
+          TITLE: ${{ steps.meta.outputs.title }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          PREVIOUS: ${{ steps.meta.outputs.previous }}
+        run: |
+          file="playdeck-$NAME-$VERSION.bin"
+          {
+            echo "Flash \`$file\` at address 0x0:"
+            echo
+            echo "    esptool --chip esp32s3 write-flash 0x0 $file"
+            echo
+            echo "Setup and usage are in the docs folder of this repository. Changes are listed in CHANGELOG.md."
+          } > notes.md
+          args=(--title "$TITLE $VERSION" --notes-file notes.md --generate-notes --verify-tag)
+          if [ -n "$PREVIOUS" ]; then args+=(--notes-start-tag "$PREVIOUS"); fi
+          case "$VERSION" in *-*) args+=(--prerelease) ;; esac
+          gh release create "$TAG" dist/* "${args[@]}"

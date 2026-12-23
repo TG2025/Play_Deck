@@ -1,0 +1,58 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    name: ${{ matrix.name }} firmware
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: spotify
+            env: playdeck
+          - name: claude-deck
+            env: claude_deck
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ matrix.name }}-${{ hashFiles(format('firmware/{0}/platformio.ini', matrix.name)) }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build
+        run: pio run -d firmware/${{ matrix.name }} -e ${{ matrix.env }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playdeck-${{ matrix.name }}-${{ github.sha }}
+          path: firmware/${{ matrix.name }}/.pio/build/${{ matrix.env }}/firmware.factory.bin
+          retention-days: 14
+
+  scripts:
+    name: Python scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"   # oldest version the plugin supports
+      - name: Compile
+        run: python -m py_compile plugin/scripts/playdeck.py tools/*.py
+      - name: Check plugin manifests
+        run: |
+          python -c "import json; [json.load(open(p)) for p in ('.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/hooks/hooks.json')]"
