@@ -1,6 +1,23 @@
 # PlayDeck
 
-PlayDeck is a small desk controller by [Toasty Gear](https://github.com/TG2025): an ESP32-S3, four buttons, a clickable knob and a 320x240 colour screen. This repository holds its open-source firmware, and everything you need to build, flash and change it.
+<p align="center">
+  <a href="https://www.toastygear.com/"><img src="docs/media/playdeck.jpg" width="800" alt="A black PlayDeck on a desk, with four orange keys, a volume knob and a screen that reads WiFi connected"></a>
+</p>
+
+<p align="center">
+  <a href="https://www.toastygear.com/"><b>Buy a PlayDeck</b></a> ·
+  <a href="https://www.toastygear.com/pages/firmware"><b>Update in your browser</b></a> ·
+  <a href="https://discord.com/invite/tMC4pQSdmF"><b>Join the Discord</b></a> ·
+  <a href="docs/hacking.md"><b>Hack it</b></a>
+</p>
+
+PlayDeck is a small desk controller made by [Toasty Gear](https://www.toastygear.com/): an ESP32-S3, four buttons, a clickable knob and a 320x240 colour screen. This is the open-source repository for the code that runs on it, with everything you need to build, flash and change it.
+
+## Get the hardware
+
+PlayDecks are sold at **[toastygear.com](https://www.toastygear.com/)**. Toasty Gear flashes each one with the latest firmware during assembly, so it arrives ready to set up. You can choose which firmware comes pre-flashed: the music controller or the coding assistant (Claude Deck). You can switch to the other one later.
+
+## Firmware
 
 There are two firmwares. They run on the same hardware and you switch between them by flashing.
 
@@ -11,14 +28,18 @@ There are two firmwares. They run on the same hardware and you switch between th
 
 ## Get started
 
-**Just want to use it?** Download a ready-made firmware image from the [Releases](../../releases) page and flash it:
+**Already have a PlayDeck?** It comes flashed, so go straight to the guide for your firmware in the table above.
+
+**Want to update without installing anything?** Use the [web flasher on toastygear.com](https://www.toastygear.com/pages/firmware) in Chrome or Edge on a computer. Plug in the PlayDeck, click Update and wait for it to finish. It currently installs the music controller firmware. We aim to keep the web flasher and this repository on the same release version.
+
+**Prefer the command line, or want Claude Deck?** When a release is available on the [Releases](../../releases) page, download its firmware image and flash it:
 
 ```
 pip install esptool
 esptool --chip esp32s3 write-flash 0x0 playdeck-<firmware>-<version>.bin
 ```
 
-Then follow the guide for that firmware in the table above. If the upload can't connect, hold the BOOT button while plugging in the USB cable and try again.
+If the upload can't connect, hold the BOOT button while plugging in the USB cable and try again.
 
 The release image also overwrites the area where the Claude Deck firmware keeps its WiFi network and pairing code, so you set those up again after flashing it. Building from source and uploading with PlatformIO keeps them.
 
@@ -30,6 +51,16 @@ pio run -t upload
 ```
 
 All libraries are pinned and downloaded by PlatformIO. Nothing has to be installed or patched by hand.
+
+## Make it yours
+
+The music controller and Claude Deck are two uses for PlayDeck, but the hardware is a versatile platform: a screen, buttons, a knob, WiFi and USB on a chip you can program. More applications are welcome, whether that's a smart home remote, a timer, a game or something we haven't thought of.
+
+We encourage you to hack it. Start with the [hacking guide](docs/hacking.md) and the [hardware reference](docs/hardware.md), and see [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to share your changes here.
+
+## Community
+
+There's an active, growing community on **[Discord](https://discord.com/invite/tMC4pQSdmF)**, where people share how they use their PlayDecks. Come and show your setup, get help or swap ideas for new firmware.
 
 ## What's in the repository
 
