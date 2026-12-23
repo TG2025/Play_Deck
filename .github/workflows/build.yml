@@ -25,11 +25,11 @@ jobs:
           - name: claude-deck
             env: claude_deck
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: platformio-${{ matrix.name }}-${{ hashFiles(format('firmware/{0}/platformio.ini', matrix.name)) }}
@@ -37,7 +37,7 @@ jobs:
         run: pip install platformio
       - name: Build
         run: pio run -d firmware/${{ matrix.name }} -e ${{ matrix.env }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: playdeck-${{ matrix.name }}-${{ github.sha }}
           path: firmware/${{ matrix.name }}/.pio/build/${{ matrix.env }}/firmware.factory.bin
@@ -47,10 +47,10 @@ jobs:
     name: Python scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: "3.9"   # oldest version the plugin supports
+          python-version: "3.x"
       - name: Compile
         run: python -m py_compile plugin/scripts/playdeck.py tools/*.py
       - name: Check plugin manifests

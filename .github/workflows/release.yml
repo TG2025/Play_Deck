@@ -17,7 +17,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # all tags, to find the previous release of this firmware
 
@@ -44,10 +44,10 @@ jobs:
             echo "previous=$previous"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: platformio-${{ steps.meta.outputs.name }}-${{ hashFiles(format('firmware/{0}/platformio.ini', steps.meta.outputs.name)) }}
@@ -66,7 +66,7 @@ jobs:
           cp "firmware/$NAME/.pio/build/$ENV/firmware.factory.bin" "dist/playdeck-$NAME-$VERSION.bin"
           cd dist && sha256sum ./*.bin | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
 
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*.bin
 
