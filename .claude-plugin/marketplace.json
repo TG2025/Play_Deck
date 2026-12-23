@@ -1,0 +1,13 @@
+{
+  "name": "playdeck",
+  "owner": {
+    "name": "Toasty Gear"
+  },
+  "plugins": [
+    {
+      "name": "playdeck",
+      "source": "./plugin",
+      "description": "PlayDeck companion for Claude Code: status, approvals, prompts, voice and a game on your desk"
+    }
+  ]
+}
