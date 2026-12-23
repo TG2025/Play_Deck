@@ -1,0 +1,8 @@
+# PlatformIO build output and generated IDE files
+.pio/
+.vscode/
+__pycache__/
+.DS_Store
+
+# Local Claude Code settings
+.claude/settings.local.json
