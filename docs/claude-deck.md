@@ -21,17 +21,16 @@ It runs over WiFi only. Nothing needs to be installed on the computer except a C
 | The helper script Claude Code runs | `plugin/scripts/playdeck.py` |
 | Desktop simulator of the deck, for testing without hardware | `tools/mock_device.py` |
 | Screenshot tool: captures the deck's screen over WiFi | `tools/screenshot.py` |
-| Logo converter: regenerates `logo_bitmaps.h` from the logo images | `tools/make_logo_bitmaps.py` |
 
 ## 1. Flash the firmware
 
 Download a release image and flash it as described in the [README](../README.md#get-started), or build it: `firmware/claude-deck/` is a PlatformIO project. In VS Code, open `Play_Deck.code-workspace` from the repo root, switch to the "Claude Deck firmware" project and click Upload. From a terminal, run `pio run -t upload` in `firmware/claude-deck/`. Libraries are pinned in `platformio.ini`, so there's nothing to install by hand. The deck restarts into its bootloader by itself for an upload. If an upload can't connect, for example because the firmware crashes at boot, hold BOOT while plugging in the cable and upload again.
 
-It's independent of the Spotify firmware and keeps its own WiFi network and pairing code in NVS. Uploading either firmware with PlatformIO leaves the other's settings alone, so you can switch back and forth.
+It's independent of the Spotify firmware, except that the two share the saved WiFi network: set it up in one and the other connects by itself. The pairing code is kept in NVS. Uploading either firmware with PlatformIO leaves the other's settings alone, so you can switch back and forth.
 
 **WiFi setup** (first boot, or whenever you want to change networks):
 
-1. With no network saved, the screen shows a QR code, a hotspot name (`PlayDeck-XXXX`) and a password.
+1. With no network saved (here or by the Spotify firmware), the screen shows a QR code, a hotspot name (`PlayDeck-XXXX`) and a password.
 2. Scan the QR code with your phone (or join the hotspot by hand). The setup page opens by itself, or go to `192.168.4.1`.
 3. Pick your network, enter its password, then **Save**. The PlayDeck restarts and connects.
 

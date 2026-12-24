@@ -10,7 +10,9 @@ First public release.
 
 - Play/pause, next, previous, like and volume
 - Track info and album art on screen
-- WiFi setup hotspot with a captive portal
+- WiFi setup hotspot with a captive portal, joined by a QR code on the screen
+- Boot animation: the Toasty Gear gear pops out of the toaster and turns into a CD
+- WiFi network shared with the Claude Deck firmware
 - Spotify login from a phone or computer through the device's HTTPS page
 - Profile menu for several WiFi networks and Spotify accounts
 
@@ -25,4 +27,5 @@ First public release.
 - Hold to talk, stop, and sending prompts from the deck
 - The pet and the Bug Hop game
 - Flashing over USB without the BOOT button
+- WiFi network shared with the music controller firmware
 - Claude Code plugin with `/playdeck:setup` and `/playdeck:pair`

@@ -7,7 +7,7 @@
 #include "pet.h"
 #include "keyboard.h"
 #include "game.h"
-#include "logo_bitmaps.h"
+#include "boot_timeline.h"  // shared with the Spotify firmware (firmware/common)
 #include "LGFX_Config.hpp"
 #include <time.h>
 
@@ -53,8 +53,7 @@ static uint32_t lastDraw = 0, lastAnim = 0;
 static View lastView = V_BOOT;
 static int8_t forcedView = -1;  // debug: show a screen regardless of state
 
-// Boot animation
-static const uint32_t BOOT_MS = 4700;
+// Boot animation (timeline in firmware/common/boot_timeline.h)
 static uint32_t bootStart = 0;
 static bool booting = true;
 static int32_t bootFreeze = -1;  // debug: show the boot animation at a fixed time
@@ -601,7 +600,7 @@ static long tzOffset() { return deckTzOffset(); }
 
 static bool clockValid() { return time(nullptr) > 1700000000; }
 
-static const int CLK_TX = 86, CLK_TY = 132;
+static const int CLK_TX = 86, CLK_TY = 129;  // the art has 3 blank rows on top
 
 static void drawClock() {
   if (clockValid()) {
@@ -628,7 +627,7 @@ static void drawClock() {
   PetPose pose = petPose(m, m == MOOD_SLEEP ? deckMillis() : t);
   if (m == MOOD_SLEEP) {
     // only the head pokes out of the slot: rows 3-6 above the toaster's top edge
-    petDraw(CLK_TX + 32, CLK_TY - 7 * PET_B - 6, PET_B, pose, CLK_TY + 2);
+    petDraw(CLK_TX + 32, CLK_TY + 3 - 7 * PET_B - 6, PET_B, pose, CLK_TY + TOASTER_SLOT_Y);
     int k = (deckMillis() / 700) % 4;
     if (k >= 1) text("z", 238, 108, &fonts::DejaVu12, C_FAINT);
     if (k >= 2) text("z", 248, 92, &fonts::DejaVu18, C_MUTED);
@@ -984,12 +983,9 @@ static void drawGear(int cx, int cy, float deg, float zoom, uint16_t color) {
 }
 
 // Toaster with the gear half out of the slot (the Toasty Gear logo), gear turning slowly.
-static const int LOGO_TX = (SCREEN_W - TOASTER_W) / 2, LOGO_TY = 79;
-static const int GEAR_CY = 70;  // gear centre when fully popped out
-
 static void drawLogo(int tx, float gearDeg, float gearRise, float zoom, uint16_t gearColor) {
-  int cy = LOGO_TY + 2 + GEAR_H / 2 + (int)((GEAR_CY - (LOGO_TY + 2 + GEAR_H / 2)) * gearRise);
-  clipAbove(LOGO_TY + 2);  // the gear's lower half stays inside the toaster
+  int cy = GEAR_IN_CY + (int)((GEAR_CY - GEAR_IN_CY) * gearRise);
+  clipAbove(LOGO_SLOT_Y);  // the gear's lower half stays inside the toaster
   drawGear(tx + TOASTER_W / 2, cy, gearDeg, zoom, gearColor);
   clipEnd();
   bitmap(tx, LOGO_TY, TOASTER_BITS, TOASTER_W, TOASTER_H, C_TEXT);
@@ -999,87 +995,66 @@ static void drawConnecting() {
   drawLogo(LOGO_TX, deckMillis() * 0.03f, 1.0f, 1.0f, C_TEXT);
   char buf[64];
   snprintf(buf, sizeof(buf), "Connecting to %s", netSSID());
-  textFit(buf, SCREEN_W / 2, 190, 300, &fonts::DejaVu12, C_MUTED, TC);
+  textFit(buf, SCREEN_W / 2, STATUS_TEXT_Y, 300, &fonts::DejaVu12, C_MUTED, TC);
   knobHint(84, 212, KNOB_HOLD, "hold 3 s: change WiFi", C_FAINT);
 }
 
 // ---------------------------------------------------------------------------
-// Boot animation (non-blocking; any input skips it)
-//      0- 250  toaster
-//    250-1050  gear pops out of the slot
-//   1050-1650  gear spins and turns orange
-//   1650-2000  gear shrinks into a spark ... 1900-2200 spark burst
-//   2200-2800  toaster slides left while the pet climbs out of the slot
-//   2800-3400  hop to the right of the toaster (stays clear of it; see below)
-//   3400-      land, wave, wordmark
+// Boot animation (non-blocking; any input skips it). The timeline and layout are shared
+// with the Spotify firmware: see firmware/common/boot_timeline.h. Here the gear turns
+// into a spark and the pet climbs out of the slot.
 // ---------------------------------------------------------------------------
-static float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
-static float easeOut(float t) { t = 1 - clamp01(t); return 1 - t * t * t; }
-static float easeInOut(float t) { t = clamp01(t); return t < 0.5f ? 4 * t * t * t : 1 - powf(-2 * t + 2, 3) / 2; }
-
-static const int BOOT_TX_END = 34;
-static const int BOOT_PET_LAND_X = 204, BOOT_PET_LAND_Y = LOGO_TY + TOASTER_H - PET_ROWS * PET_B;  // feet on the toaster's baseline
-static const int BOOT_PET_OUT_Y = LOGO_TY - PET_ROWS * PET_B - 2;  // fully out, 2 px above the slot
+static const int BOOT_PET_LAND_X = 204, BOOT_PET_LAND_Y = BOOT_BASE_Y - PET_ROWS * PET_B;  // feet on the toaster's baseline
+static const int BOOT_PET_OUT_Y = LOGO_TY + 3 - PET_ROWS * PET_B - 2;  // fully out, 2 px above the slot
 
 static void drawBoot(uint32_t t) {
-  float slide = easeInOut((t - 2200.0f) / 600);
-  if (t < 2200) slide = 0;
-  int tx = LOGO_TX + (int)((BOOT_TX_END - LOGO_TX) * slide);
+  int tx = bootToasterX(t);
   int slotX = tx + TOASTER_W / 2 - PET_COLS * PET_B / 2;  // pet centred on the slot
 
   // Gear
-  if (t >= 250 && t < 2000) {
-    float rise = easeOut((t - 250) / 800.0f);
-    float spin = t < 1050 ? 0 : (t - 1050) * (t - 1050) / 2400.0f;  // speeds up
-    uint16_t c = lerpColor(C_TEXT, C_ORANGE_H, ((float)t - 1050) / 600.0f);
-    float zoom = t < 1650 ? 1.0f : 1.0f - (t - 1650) / 350.0f;
-    int cy = LOGO_TY + 2 + GEAR_H / 2 + (int)((GEAR_CY - (LOGO_TY + 2 + GEAR_H / 2)) * rise);
-    clipAbove(LOGO_TY + 2);
-    drawGear(tx + TOASTER_W / 2, cy, spin, zoom, c);
+  if (t >= BOOT_T_GEAR && t < BOOT_T_SHRINK + 350) {
+    clipAbove(LOGO_SLOT_Y);
+    drawGear(tx + TOASTER_W / 2, bootGearCY(t), bootGearSpin(t), bootGearZoom(t),
+             lerpColor(C_TEXT, C_ORANGE_H, bootGearTint(t)));
     clipEnd();
   }
-  if (t >= 1900 && t < 2200) {
-    float p = (t - 1900) / 300.0f;
-    clipAbove(LOGO_TY - 3);  // rays stop short of the toaster's top edge
+  if (t >= BOOT_T_BURST && t < BOOT_T_SLIDE) {
+    float p = (t - BOOT_T_BURST) / 300.0f;
+    clipAbove(LOGO_TY);  // rays stop short of the toaster's top edge
     sparkBurst(tx + TOASTER_W / 2, GEAR_CY, 8 + 18 * p, 16 + 24 * p, C_ORANGE_H);
     spinner(tx + TOASTER_W / 2, GEAR_CY, (int)(10 * (1 - p)), t * 0.5f, C_ORANGE);
     clipEnd();
   }
 
   // Pet
-  if (t >= 2200 && t < 2800) {
-    float e = easeOut((t - 2200) / 600.0f);
-    int y = (LOGO_TY + 6) + (int)((BOOT_PET_OUT_Y - (LOGO_TY + 6)) * e);
+  if (t >= BOOT_T_SLIDE && t < BOOT_T_HOP) {
+    float e = easeOut((t - BOOT_T_SLIDE) / 600.0f);
+    int y = (LOGO_SLOT_Y + 4) + (int)((BOOT_PET_OUT_Y - (LOGO_SLOT_Y + 4)) * e);
     PetPose pose;
     pose.eyes = e < 0.7f ? EYES_WIDE : EYES_HAPPY;
     pose.legs = LEGS_TUCK;
-    petDraw(slotX, y, PET_B, pose, LOGO_TY + 2);
-  } else if (t >= 2800 && t < 3400) {
-    // x eases out fast and y drops slowly, so the pet is past the toaster's right
-    // edge before its feet come down below the toaster's top.
-    float h = (t - 2800) / 600.0f;
+    petDraw(slotX, y, PET_B, pose, LOGO_SLOT_Y);
+  } else if (t >= BOOT_T_HOP && t < BOOT_T_LAND) {
+    float h = (t - BOOT_T_HOP) / 600.0f;
     int x0 = BOOT_TX_END + TOASTER_W / 2 - PET_COLS * PET_B / 2;
-    int x = x0 + (int)((BOOT_PET_LAND_X - x0) * (1 - powf(1 - h, 3)));
-    int y = BOOT_PET_OUT_Y + (int)((BOOT_PET_LAND_Y - BOOT_PET_OUT_Y) * h * h - 20 * sinf(PI * h));
     PetPose pose;
     pose.eyes = EYES_HAPPY;
     pose.mouth = MOUTH_SMILE;
     pose.arms = ARMS_UP;
     pose.legs = LEGS_TUCK;
-    petDraw(x, y, PET_B, pose);
-  } else if (t >= 3400) {
-    PetPose pose = petPose(MOOD_HAPPY, t - 3400);
-    if (t < 3550) pose.squash = 1;
+    petDraw(bootHopX(h, x0, BOOT_PET_LAND_X), bootHopY(h, BOOT_PET_OUT_Y, BOOT_PET_LAND_Y), PET_B, pose);
+  } else if (t >= BOOT_T_LAND) {
+    PetPose pose = petPose(MOOD_HAPPY, t - BOOT_T_LAND);
+    if (t < BOOT_T_LAND + 150) pose.squash = 1;
     petDraw(BOOT_PET_LAND_X, BOOT_PET_LAND_Y, PET_B, pose);
   }
 
   bitmap(tx, LOGO_TY, TOASTER_BITS, TOASTER_W, TOASTER_H, C_TEXT);
 
-  if (t >= 3450) {
-    uint16_t c = lerpColor(C_BG, C_TEXT, (t - 3450) / 300.0f);
-    uint16_t c2 = lerpColor(C_BG, C_MUTED, (t - 3450) / 300.0f);
-    text("Claude Deck", SCREEN_W / 2, 190, &fonts::DejaVu24, c, TC);
-    text("by Toasty Gear", SCREEN_W / 2, 220, &fonts::DejaVu12, c2, TC);
+  if (t >= BOOT_T_WORDMARK) {
+    float f = (t - BOOT_T_WORDMARK) / (float)BOOT_FADE_MS;
+    text("Claude Deck", SCREEN_W / 2, BOOT_TITLE_Y, &fonts::DejaVu24, lerpColor(C_BG, C_TEXT, f), TC);
+    text("by Toasty Gear", SCREEN_W / 2, BOOT_SUB_Y, &fonts::DejaVu12, lerpColor(C_BG, C_MUTED, f), TC);
   }
 }
 

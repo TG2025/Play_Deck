@@ -23,7 +23,9 @@
 #include "config_manager.h"
 #include "ap_server.h"
 #include "display_manager.h" // This will bring in LovyanGFX
-#include "loading_animation.h" // Loading animation with toaster + gear
+#include "loading_animation.h" // Boot animation, connecting and setup screens
+#include <Preferences.h>       // named here so PlatformIO links it for wifi_store.h
+#include "wifi_store.h"        // WiFi network shared with the Claude Deck firmware (firmware/common)
 #include "log.h"
 
 #ifndef FW_VERSION
@@ -89,6 +91,23 @@ void menuSelectItem();
 void menuGoBack();
 void updatePlaybackInfo();
 void updatePlaybackDisplay(const SpotifyPlaybackState& state);
+
+// Take over the WiFi network the Claude Deck firmware saved on this deck (or this
+// firmware, before its settings were erased), so switching firmware doesn't mean
+// setting WiFi up again. A network already stored here keeps its place; one that
+// is new becomes the active network, since it is the one that last worked.
+static void importSharedWifi() {
+  String ssid, password;
+  if (!sharedWifiLoad(ssid, password)) return;
+  for (const WifiNetwork& n : getStoredNetworks()) {
+    if (n.ssid == ssid) {
+      if (n.password != password) addWifiNetwork(ssid, password);  // updates the password
+      return;
+    }
+  }
+  LOGI("wifi", "taking over shared network %s", ssid.c_str());
+  if (addWifiNetwork(ssid, password)) setActiveWifiNetwork(ssid);
+}
 
 // Helper to convert enum to string command
 String getCommandString(SpotifyCommandType cmd) {
@@ -421,18 +440,13 @@ void setup() {
   // Display setup is now fully handled by display_manager's setupDisplay()
   setupDisplay(); 
   
-  // Initialize loading animation system
+  // Boot animation, connecting and setup screens
   initLoadingAnimation(getDisplayInstance());
   
   // Set WiFi status callback for real-time connection updates
   setWiFiStatusCallback([](const char* msg) {
     updateLoadingMessage(msg);
   });
-  
-  startLoadingAnimation(ANIM_WIFI_CONNECTING, "Starting up..."); // Start animated loading screen
-  
-  // Turn on backlight now that the first frame is drawn
-  setBacklightOn();
   
   setButtonCallbacks(
     onPlayPausePressed,
@@ -448,39 +462,26 @@ void setup() {
 
   setConfigCompletedCallback(onConfigurationCompleted);
   
-  // Check configuration status - now supports partial configuration
-  // We have three possible states:
-  // 1. No WiFi config -> Enter AP setup mode
-  // 2. Has WiFi, no Spotify -> Connect to WiFi, show Spotify setup
-  // 3. Fully configured -> Connect and authenticate
-  
-  if (!hasWiFiConfig()) {
-    // No WiFi credentials at all - enter AP mode
-    LOGI("sys", "no WiFi config - setup mode");
-    updateLoadingMessage("Setup required...");
-    // Use smaller delays with yields to prevent watchdog timeout
-    for (int i = 0; i < 10; i++) {
-      delay(100);
-      yield();
-    }
-    enterSetupMode();
-  } else if (loadConfig(config) && config.wifiSSID.length() > 0) {
-    // Has WiFi credentials - try to connect
+  // Three possible states:
+  // 1. No WiFi config -> AP setup mode
+  // 2. Has WiFi, no Spotify -> connect to WiFi, show the Spotify login QR code
+  // 3. Fully configured -> connect and authenticate
+  importSharedWifi();
+  bool haveWifi = hasWiFiConfig() && loadConfig(config) && config.wifiSSID.length() > 0;
+
+  if (haveWifi) {
+    // Start connecting now, so it happens underneath the boot animation
+    // (non-blocking: handleWiFiConnection() advances it).
     LOGI("sys", "WiFi configured, connecting");
-    updateLoadingMessage("Connecting to WiFi...");
     currentMode = MODE_CONNECTING;
-    connectToWiFi();
-    // Non-blocking connection handled in loop by handleWiFiConnection()
-    // In MODE_NORMAL, we'll check if Spotify is configured
+    setupWiFi();
+    playBootAnimation(handleWiFiConnection);
+    char msg[64];
+    snprintf(msg, sizeof(msg), "Connecting to %s", config.wifiSSID.c_str());
+    startLoadingAnimation(ANIM_WIFI_CONNECTING, msg);
   } else {
-    // Fallback - shouldn't normally reach here
-    LOGW("sys", "configuration error - setup mode");
-    updateLoadingMessage("Setup required...");
-    // Use smaller delays with yields to prevent watchdog timeout
-    for (int i = 0; i < 10; i++) {
-      delay(100);
-      yield();
-    }
+    LOGI("sys", "no WiFi config - setup mode");
+    playBootAnimation();
     enterSetupMode();
   }
 
@@ -535,6 +536,7 @@ void loop() {
         if (!wifiSuccessShown) {
           LOGD("wifi", "connected, showing success message");
           updateLoadingMessage("WiFi connected!");
+          sharedWifiSave(config.wifiSSID, config.wifiPassword);  // the Claude Deck firmware reads this
           wifiSuccessStartTime = millis();
           wifiSuccessShown = true;
         }
@@ -779,7 +781,7 @@ void loop() {
                 LOGW("auth", "retries exhausted - showing IP screen for re-auth");
               }
               String ipAddr = getIPAddress();
-              showIPAddressScreen(ipAddr.c_str(), expired ? "Spotify login expired" : "Scan QR Code");
+              showIPAddressScreen(ipAddr.c_str(), expired ? "Spotify login expired" : LOGIN_HEADLINE);
               ipScreenShown = true;
               limboMsgShown = "";
             }
@@ -880,16 +882,9 @@ void enterSetupMode() {
   // while in MODE_NORMAL) — restart it, otherwise updateLoadingMessage() is a
   // no-op and the old screen (the menu) stays visible.
   if (!isAnimationRunning()) {
-    startLoadingAnimation(ANIM_WIFI_CONNECTING, "Configuration required");
+    startLoadingAnimation(ANIM_WIFI_CONNECTING, "Starting WiFi setup...");
   }
-
-  // Update message to show setup instructions
-  updateLoadingMessage("Configuration required");
-  // Use smaller delays with yields to prevent watchdog timeout
-  for (int i = 0; i < 15; i++) {
-    delay(100);
-    yield();
-  }
+  updateLoadingMessage("Starting WiFi setup...");
   
   // Stop any existing server
   if (authServer != nullptr) {
@@ -911,24 +906,15 @@ void enterSetupMode() {
   
   // Start AP mode
   LOGD("sys", "starting AP mode");
-  updateLoadingMessage("Starting access point...");
-  // Use smaller delays with yields to prevent watchdog timeout
-  for (int i = 0; i < 10; i++) {
-    delay(100);
-    yield();
-  }
   
   if (startAPMode()) {
     currentMode = MODE_SETUP;
     setupModeRetryTimer = millis(); // arm the periodic stored-network retry
     LOGI("sys", "AP \"%s\" up at %s", getAPSSID().c_str(), getAPIPAddress().c_str());
     
-    // Show full setup instruction as one scrolling message
-    updateLoadingMessage("Connect to Playdeck WiFi");
-    
-    // Keep animation running in setup mode - message will scroll
-    // Animation continues until user configures the device
-    
+    // QR code, hotspot name and password (same screen as the Claude Deck firmware)
+    showWifiSetupScreen(getAPSSID().c_str(), getAPPassword().c_str(),
+                        hasWiFiConfig() ? "Saved networks are retried every 5 minutes" : nullptr);
 
     // Print network information
     checkNetworkConnectivity();
@@ -946,8 +932,11 @@ void enterSetupMode() {
 
 // Connect to WiFi
 void connectToWiFi() {
-  // Start animated loading screen
-  startLoadingAnimation(ANIM_WIFI_CONNECTING, "Connecting to WiFi...");
+  // Logo screen with the network's name, as on the Claude Deck
+  char connMsg[64];
+  if (config.wifiSSID.length() > 0) snprintf(connMsg, sizeof(connMsg), "Connecting to %s", config.wifiSSID.c_str());
+  else snprintf(connMsg, sizeof(connMsg), "Connecting to WiFi...");
+  startLoadingAnimation(ANIM_WIFI_CONNECTING, connMsg);
   
   // Ensure we have valid WiFi credentials
   if (config.wifiSSID.length() == 0) {

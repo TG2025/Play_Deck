@@ -48,6 +48,8 @@ Both `platformio.ini` files use the `esp32-s3-devkitc-1` board definition with 8
 | Display pins, panel driver, rotation | `src/LGFX_Config.hpp` in each firmware |
 | Which button does what on the Claude Deck | The `BTN_*` values in `firmware/claude-deck/src/config.h` |
 | Screens of the music controller | `firmware/spotify/src/display_manager.cpp` |
+| Logo art, boot animation timing and layout, look of the setup web pages, the shared WiFi network (both firmwares) | `firmware/common/` |
+| What comes out of the toaster at boot | `drawBoot` in `firmware/spotify/src/loading_animation.cpp` (the CD) and `firmware/claude-deck/src/ui.cpp` (the pet) |
 | Spotify calls and the setup web page | `firmware/spotify/src/spotify_api.cpp` |
 | Screens of the Claude Deck | `firmware/claude-deck/src/ui.cpp` |
 | The pet | `firmware/claude-deck/src/pet.cpp` |

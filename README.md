@@ -41,7 +41,7 @@ esptool --chip esp32s3 write-flash 0x0 playdeck-<firmware>-<version>.bin
 
 If the upload can't connect, hold the BOOT button while plugging in the USB cable and try again.
 
-The release image also overwrites the area where the Claude Deck firmware keeps its WiFi network and pairing code, so you set those up again after flashing it. Building from source and uploading with PlatformIO keeps them.
+The release image also overwrites the area where the Claude Deck firmware keeps its pairing code and where the two firmwares share the WiFi network, so you pair again after flashing it. (The Claude Deck firmware can still take the WiFi network from the music controller's own settings, which the image leaves alone.) Building from source and uploading with PlatformIO keeps them.
 
 **Want to build it yourself?** Install [VS Code](https://code.visualstudio.com/) with the [PlatformIO](https://platformio.org/install/ide?install=vscode) extension, open `Play_Deck.code-workspace`, pick a firmware in the status bar and click Upload. Or from a terminal:
 

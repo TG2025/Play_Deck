@@ -19,11 +19,13 @@ This firmware turns the PlayDeck into a physical remote for Spotify. It connects
 
 ### 1. Connect the PlayDeck to your WiFi
 
-1. Power on the PlayDeck. With no network saved, it opens a WiFi hotspot called **`PlayDeck_Setup`** (no password).
-2. Join that hotspot from your phone or computer. The setup page opens by itself; if it doesn't, go to `192.168.4.1`.
+1. Power on the PlayDeck. With no network saved, the screen shows a QR code, a hotspot name (`PlayDeck-XXXX`) and a password.
+2. Scan the QR code with your phone, or join the hotspot by hand. The setup page opens by itself; if it doesn't, go to `192.168.4.1`.
 3. Choose your network, enter its password and save. The PlayDeck restarts its WiFi and connects.
 
 If the connection fails, the PlayDeck returns to the setup hotspot so you can try again.
+
+If the Claude Deck firmware was on this PlayDeck before and had WiFi set up, this step is skipped: the two firmwares share the saved network (see [Storage](#storage)).
 
 ### 2. Open the PlayDeck's page
 
@@ -98,7 +100,7 @@ This section is for people who want to change the firmware. See also the [hackin
 ### Modes
 
 ```
-MODE_SETUP       hotspot "PlayDeck_Setup" with a captive portal (ap_server.cpp)
+MODE_SETUP       hotspot "PlayDeck-XXXX" (WPA2, QR code on screen) with a captive portal (ap_server.cpp)
      | WiFi credentials saved
 MODE_CONNECTING  non-blocking WiFi connect (wifi_manager.cpp)
      | connected
@@ -127,7 +129,8 @@ The shared `sharedPlaybackState` is protected by `playbackStateMutex`. A button 
 | `config_manager.cpp` | Settings in LittleFS: WiFi networks and Spotify accounts |
 | `hardware.cpp` | Button debounce, encoder interrupt |
 | `display_manager.cpp` | Screen drawing, album art |
-| `loading_animation.cpp` | Boot and connecting animation, QR screen |
+| `loading_animation.cpp` | Boot animation, connecting screen, WiFi setup and Spotify login QR screens |
+| `ui_style.h` | Colours of those screens and the accent of the setup web pages |
 | `LGFX_Config.hpp` | Display pins and panel driver |
 | `cert.h` | Self-signed certificate for the HTTPS server |
 | `log.cpp` | Levelled serial logging |
@@ -146,6 +149,8 @@ Access tokens are refreshed 60 seconds before they expire.
 ### Storage
 
 Settings live in `/config.json` on LittleFS, with a list of WiFi networks and a list of Spotify accounts, one of each active. The current album art is cached as `/cover.jpg`. The `SpotifyConfig` struct is a flat view of the active network and account; use `hasWiFiConfig()`, `hasSpotifyCredentials()` and `hasSpotifyTokens()` to check state.
+
+The network that last connected is also written to NVS (`firmware/common/wifi_store.h`), where the Claude Deck firmware reads it. At boot, a network found there that isn't in `/config.json` yet is added and made active.
 
 ### Constraints
 

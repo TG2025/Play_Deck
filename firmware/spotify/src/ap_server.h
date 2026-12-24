@@ -15,8 +15,8 @@
 #include "config_manager.h"
 
 // Access point settings
-#define AP_SSID "PlayDeck_Setup"
-#define AP_PASSWORD "" // Empty for open network
+// The hotspot is "PlayDeck-XXXX" with a random WPA2 password, both made when it starts
+// and shown on the screen (same scheme as the Claude Deck firmware).
 #define AP_CHANNEL 1
 #define AP_HIDDEN false
 #define AP_MAX_CONNECTIONS 4
@@ -38,6 +38,7 @@ void handleAPClient();
 bool configurationReceived();
 void scanNetworks();
 String getAPSSID();
+String getAPPassword();
 
 // Callback type for when configuration is complete
 typedef void (*ConfigCompletedCallback)(const SpotifyConfig& config);

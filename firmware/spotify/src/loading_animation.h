@@ -1,8 +1,8 @@
 /*
- * Loading Animation for Spotify Controller ESP32-S3
- * 
- * Simple startup animation: gear pops out of toaster once, then displays static sprite
- * with optional scrolling message support.
+ * Boot animation and the setup / connecting screens of the Spotify firmware.
+ *
+ * These follow the Claude Deck firmware's look: same logo art, boot timeline and layout
+ * (firmware/common), same fonts and colours (ui_style.h).
  */
 
 #ifndef LOADING_ANIMATION_H
@@ -10,10 +10,6 @@
 
 #include <Arduino.h>
 #include "LGFX_Config.hpp"
-
-// Colors for the animation
-#define LOGO_COLOR 0xFFFF             // White
-#define ANIMATION_BG_COLOR 0x0000     // Black
 
 // Animation states
 enum AnimationState {
@@ -23,19 +19,31 @@ enum AnimationState {
   ANIM_LOADING_DATA
 };
 
-// Function prototypes
 void initLoadingAnimation(LGFX* display);
+
+// Boot animation: the gear pops out of the toaster, spins up and turns into a CD that
+// keeps spinning in the slot; a note floats up and "PlayDeck by Toasty Gear" fades in.
+// Blocks for about 4.2 s; any button skips it. `pump` (may be null) is called every frame
+// so work can go on underneath.
+void playBootAnimation(void (*pump)() = nullptr);
+
+// Logo screen: toaster with the CD spinning in the slot and a status line under it.
 void startLoadingAnimation(AnimationState state, const char* message = nullptr);
-void updateLoadingAnimation();  // Call in loop() for message scrolling
+void updateLoadingAnimation();  // call in loop(): spins the CD
 void stopLoadingAnimation();
 bool isAnimationRunning();
 
-// Update the message without restarting animation
+// Change the status line (does nothing unless the logo screen is showing)
 void updateAnimationMessage(const char* message);
-void updateLoadingMessage(const char* message);  // Alias for clarity
+void updateLoadingMessage(const char* message);  // same thing
 
-// Show IP address screen with QR code for authentication
-// headline: top line above the QR code (e.g. "Spotify login expired")
-void showIPAddressScreen(const char* ipAddress, const char* headline = "Scan QR Code");
+// WiFi setup: QR code to join the setup hotspot, its name and password, where to go.
+// `footer` is an optional muted line at the bottom.
+void showWifiSetupScreen(const char* ssid, const char* password, const char* footer = nullptr);
+
+// Spotify login: QR code for the deck's own setup page (https://<ip>).
+// headline: screen title; anything other than the default is shown in amber.
+#define LOGIN_HEADLINE "Spotify login"
+void showIPAddressScreen(const char* ipAddress, const char* headline = LOGIN_HEADLINE);
 
 #endif // LOADING_ANIMATION_H

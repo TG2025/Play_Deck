@@ -5,9 +5,10 @@
  * plan usage) and lets you approve or deny permission requests with the buttons.
  * The computer side is the Claude Code plugin in the repo's plugin/ folder.
  *
- * Build with PlatformIO (see ../platformio.ini). Independent of the Spotify firmware:
- * it keeps its own WiFi credentials and pairing code in NVS. With no WiFi saved it
- * opens a setup hotspot (QR code on screen).
+ * Build with PlatformIO (see ../platformio.ini). Independent of the Spotify firmware,
+ * except that the two share the saved WiFi network (firmware/common/wifi_store.h). The
+ * pairing code is kept in NVS. With no WiFi saved it opens a setup hotspot (QR code on
+ * screen).
  */
 
 #include <Arduino.h>

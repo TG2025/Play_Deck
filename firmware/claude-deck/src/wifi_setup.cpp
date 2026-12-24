@@ -5,8 +5,11 @@
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <Preferences.h>
+#include <LittleFS.h>
+#include <ArduinoJson.h>
+#include "wifi_store.h"   // firmware/common
+#include "setup_page.h"
 
-static const char* NVS_NAMESPACE = "claudewifi";
 static const byte DNS_PORT = 53;
 
 static WebServer* portal = nullptr;
@@ -15,37 +18,44 @@ static char apSSID[20];
 static char apPassword[10];
 static String scanOptions;  // pre-rendered <option> list of nearby networks
 
-bool wifiLoadSaved(String& ssid, String& password) {
-  Preferences p;
-  p.begin(NVS_NAMESPACE, true);
-  ssid = p.getString("ssid", "");
-  password = p.getString("pass", "");
-  p.end();
-  return ssid.length() > 0;
-}
-
-static void saveCredentials(const String& ssid, const String& password) {
-  Preferences p;
-  p.begin(NVS_NAMESPACE, false);
-  p.putString("ssid", ssid);
-  p.putString("pass", password);
-  p.end();
-}
-
-static String htmlEscape(const String& s) {
-  String out;
-  out.reserve(s.length() + 8);
-  for (size_t i = 0; i < s.length(); i++) {
-    char c = s[i];
-    if (c == '&') out += "&amp;";
-    else if (c == '<') out += "&lt;";
-    else if (c == '>') out += "&gt;";
-    else if (c == '"') out += "&quot;";
-    else if (c == '\'') out += "&#39;";
-    else out += c;
+// Spotify firmware's settings, if it was on this deck before: /config.json on LittleFS,
+// {"wifi_networks":[{"ssid","password"}], "active_wifi":"..."}. Read only, never formatted.
+static bool loadFromSpotifyFirmware(String& ssid, String& password) {
+  if (!LittleFS.begin(false)) return false;
+  bool found = false;
+  File f = LittleFS.open("/config.json", "r");
+  if (f) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, f)) {
+      const char* active = doc["active_wifi"] | "";
+      for (JsonObject net : doc["wifi_networks"].as<JsonArray>()) {
+        const char* s = net["ssid"] | "";
+        if (!*s) continue;
+        if (!found || !strcmp(s, active)) {  // the active one, else the first
+          ssid = s;
+          password = net["password"] | "";
+          found = true;
+        }
+      }
+    }
+    f.close();
   }
-  return out;
+  LittleFS.end();
+  return found;
 }
+
+// The network shared with the Spotify firmware (firmware/common/wifi_store.h, which also
+// covers where older Claude Deck versions kept it). Failing that, the Spotify firmware's
+// own settings. Whatever is found is copied to the shared place.
+bool wifiLoadSaved(String& ssid, String& password) {
+  if (!sharedWifiLoad(ssid, password) && !loadFromSpotifyFirmware(ssid, password)) return false;
+  sharedWifiSave(ssid, password);
+  return true;
+}
+
+static void saveCredentials(const String& ssid, const String& password) { sharedWifiSave(ssid, password); }
+
+static String htmlEscape(const String& s) { return setupHtmlEscape(s); }
 
 static void scanNetworks() {
   scanOptions = "";
@@ -60,19 +70,8 @@ static void scanNetworks() {
   WiFi.scanDelete();
 }
 
-static const char PAGE_HEAD[] PROGMEM = R"HTML(<!DOCTYPE html><html><head>
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>PlayDeck WiFi</title>
-<style>
-body{font-family:-apple-system,system-ui,sans-serif;background:#0e0e10;color:#ececec;margin:0;padding:24px}
-.card{max-width:420px;margin:0 auto;background:#222226;border-radius:14px;padding:24px}
-h1{font-size:20px;margin:0 0 4px}p{color:#9696a0;margin:0 0 18px;font-size:14px}
-label{display:block;font-size:13px;color:#9696a0;margin:14px 0 6px}
-input,select{width:100%;box-sizing:border-box;padding:12px;border-radius:8px;border:1px solid #46464e;background:#0e0e10;color:#ececec;font-size:16px}
-button{margin-top:20px;width:100%;padding:13px;border:0;border-radius:8px;background:#d97757;color:#0e0e10;font-size:16px;font-weight:600}
-</style></head><body><div class="card">)HTML";
-
 static void handleRoot() {
-  String html = FPSTR(PAGE_HEAD);
+  String html = FPSTR(SETUP_PAGE_HEAD);
   html += F("<h1>Connect your PlayDeck</h1><p>Pick the WiFi network your computer uses.</p>"
             "<form method='POST' action='/save'>"
             "<label>Network</label><select onchange=\"document.getElementById('s').value=this.value\">"
@@ -93,7 +92,7 @@ static void handleSave() {
     return;
   }
   saveCredentials(ssid, pass);
-  String html = FPSTR(PAGE_HEAD);
+  String html = FPSTR(SETUP_PAGE_HEAD);
   html += "<h1>Saved</h1><p>The PlayDeck is connecting to <b>" + htmlEscape(ssid) +
           "</b>. You can close this page and rejoin your usual network.</p></div></body></html>";
   portal->send(200, "text/html", html);
@@ -108,12 +107,9 @@ static void handleRedirect() {
 }
 
 void wifiSetupBegin() {
-  const char* alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  for (int i = 0; i < 8; i++) apPassword[i] = alphabet[esp_random() % 31];
-  apPassword[8] = '\0';
   uint8_t mac[6];
   WiFi.macAddress(mac);
-  snprintf(apSSID, sizeof(apSSID), "PlayDeck-%02X%02X", mac[4], mac[5]);
+  setupMakeHotspot(apSSID, sizeof(apSSID), apPassword, mac);
 
   WiFi.disconnect(true);
   WiFi.mode(WIFI_AP_STA);  // STA side only for scanning
