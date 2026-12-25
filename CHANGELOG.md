@@ -23,5 +23,6 @@ First public release.
 - Live Claude Code status, task progress, context and plan usage
 - Approve or deny permission requests with the buttons
 - Hold to talk, stop, and sending prompts from the deck
-- The pet and the Bug Hop game
+- Melty, the toast pet, and the Bug Hop game
+- The start-up screen shows the name Playdeck AI
 - Claude Code plugin with `/playdeck:setup` and `/playdeck:pair`

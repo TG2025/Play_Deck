@@ -79,9 +79,9 @@ static void initPalette() {
   C_TEXT     = tft.color565(236, 236, 236);
   C_MUTED    = tft.color565(150, 150, 158);
   C_FAINT    = tft.color565(70, 70, 78);
-  C_ORANGE   = tft.color565(217, 119, 87);   // Claude orange
-  C_ORANGE_D = tft.color565(172, 84, 58);
-  C_ORANGE_H = tft.color565(240, 158, 128);
+  C_ORANGE   = tft.color565(254, 93, 3);   // keycap orange
+  C_ORANGE_D = tft.color565(170, 58, 0);
+  C_ORANGE_H = tft.color565(255, 154, 60);
   C_SPARK    = tft.color565(252, 206, 176);
   C_EYE      = tft.color565(22, 18, 18);
   C_BLUE     = tft.color565(96, 156, 235);
@@ -353,10 +353,11 @@ static void sparkBurst(int cx, int cy, int r0, int r1, uint16_t c) {
 }
 
 static void spinner(int cx, int cy, int r, float deg, uint16_t c) {
-  for (int i = 0; i < 4; i++) {
+  if (r < 3) return;
+  ring(cx, cy, r * 7 / 10, max(2, r / 4), c);  // a turning gear
+  for (int i = 0; i < 8; i++) {
     float a = (deg + i * 45) * PI / 180;
-    float dx = cosf(a) * r, dy = sinf(a) * r;
-    wideLine(cx - dx, cy - dy, cx + dx, cy + dy, 1.2f, c);
+    wideLine(cx + cosf(a) * r * 0.7f, cy + sinf(a) * r * 0.7f, cx + cosf(a) * r, cy + sinf(a) * r, 1.4f, c);
   }
 }
 
@@ -1078,7 +1079,7 @@ static void drawBoot(uint32_t t) {
   if (t >= 3450) {
     uint16_t c = lerpColor(C_BG, C_TEXT, (t - 3450) / 300.0f);
     uint16_t c2 = lerpColor(C_BG, C_MUTED, (t - 3450) / 300.0f);
-    text("Claude Deck", SCREEN_W / 2, 190, &fonts::DejaVu24, c, TC);
+    text("Playdeck AI", SCREEN_W / 2, 190, &fonts::DejaVu24, c, TC);
     text("by Toasty Gear", SCREEN_W / 2, 220, &fonts::DejaVu12, c2, TC);
   }
 }
@@ -1266,7 +1267,9 @@ void uiBegin() {
   gearSprite.fillScreen(0);
   gearSprite.drawBitmap(0, 0, GEAR_BITS, GEAR_W, GEAR_H, 1);
 
-  petInit(petFill, {C_ORANGE, C_ORANGE_D, C_ORANGE_H, C_SPARK, C_EYE, C_PINK});
+  petInit(petFill, {tft.color565(246, 212, 146), tft.color565(138, 82, 38), tft.color565(98, 56, 24),
+                    tft.color565(228, 186, 116), tft.color565(255, 222, 89), C_ORANGE, C_FAINT, C_EYE,
+                    tft.color565(255, 140, 110)});
 
   bootStart = deckMillis();
   renderAll();
