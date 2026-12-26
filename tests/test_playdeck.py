@@ -269,6 +269,8 @@ class RealCommands(Case):
     def test_hooks_reach_the_deck(self):
         self.pd.pair_with(self.host, CODE)
         self.assertTrue(self.shells())
+        if sys.platform == "win32" and os.environ.get("CI"):
+            self.assertEqual(len(self.shells()), 2)  # Git Bash and PowerShell
         for shell in self.shells():
             with self.subTest(shell=shell[0]):
                 mock_device.log_lines.clear()
