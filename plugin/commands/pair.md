@@ -4,7 +4,7 @@ argument-hint: "[<ip-or-host>] <pairing-code>"
 allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" *), PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/run.ps1" *)
 ---
 
-Pair this computer with a PlayDeck. If no arguments were given, ask the user for the code on the deck's pairing screen (hold the knob for 3 seconds to open it).
+Pair this computer with a PlayDeck. If no arguments were given, ask the user for the code on the deck's screen (if it's not showing, hold the knob for 3 seconds).
 
 Run it with the Bash tool:
 `sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" pair $ARGUMENTS`

@@ -6,13 +6,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') wait; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" wait",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') wait; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" wait",
             "asyncRewake": true,
             "timeout": 86400
           }
@@ -24,7 +24,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -36,7 +36,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -62,7 +62,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -75,7 +75,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -87,7 +87,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -99,7 +99,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -111,13 +111,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') wait; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" wait",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') wait; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" wait",
             "asyncRewake": true,
             "timeout": 86400
           }
@@ -129,7 +129,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -141,7 +141,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "async": true,
             "timeout": 10
           }
@@ -154,7 +154,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
+            "command": "set \"\\\"; powershell -NoProfile -ExecutionPolicy Bypass -File ($env:CLAUDE_PLUGIN_ROOT + '/scripts/run.ps1') hook; exit $LASTEXITCODE #\"; exec sh \"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh\" hook",
             "timeout": 120,
             "statusMessage": "Waiting for the PlayDeck..."
           }

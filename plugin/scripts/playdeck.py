@@ -9,6 +9,7 @@ requests, waits for the Allow / Deny buttons.
     playdeck.py find                               look for a PlayDeck on the network
     playdeck.py pair [<host-or-ip>] <pairing-code> pair with a device (finds it when no host is given)
     playdeck.py install-statusline                 add the status line to ~/.claude/settings.json
+    playdeck.py ping                               say hello on the deck, or explain what is wrong
     playdeck.py test                               send a short demo to the device
     playdeck.py status                             show the saved pairing
     playdeck.py hook                               (called by Claude Code hooks)
@@ -688,10 +689,12 @@ def handle_hook(data):
 # asyncRewake hook: it runs in the background and polls the deck for a
 # command the user picked there. Exiting with code 2 wakes Claude with stderr
 # as the message. One waiter per session: a newer one replaces an older one,
-# and a waiter steps aside when the user starts a turn in the terminal (the
-# Stop hook at the end of that turn starts the next waiter).
+# and a waiter stops taking commands when the user starts a turn in the terminal (the
+# Stop hook at the end of that turn starts the next waiter). Until then it only
+# pings, so the deck's status screen can tell a busy Claude from a lost connection.
 # ---------------------------------------------------------------------------
 WAIT_MAX_S = 23 * 3600
+BUSY_PING_S = 5
 
 def turn_path(sid):
     return os.path.join(STATE_DIR, "turn-%s" % re.sub(r"[^A-Za-z0-9_-]", "", sid))
@@ -781,23 +784,33 @@ def cmd_wait(_args):
     with open(pidfile, "w") as f:
         f.write(me)
     start = time.time()
+    parent = os.getppid()
+    pinged = 0
 
     while time.time() - start < WAIT_MAX_S:
         idle_s = time.time() - start
         time.sleep(1 if idle_s < 600 else 3)
+        if os.getppid() != parent:
+            return  # Claude Code is gone without a SessionEnd: don't keep its session alive
         try:
             with open(pidfile) as f:
                 if f.read() != me:
                     return  # replaced by a newer waiter, or the session ended
         except OSError:
             return
-        if mtime(turn_path(sid)) > start:
-            return  # the user typed in the terminal
         cfg = load_config()  # each time: the deck may have been paired again
         if not cfg:
             return
         try:  # no device_down() check: the waiter is in the background, it can afford to retry
-            cmd = call(cfg, "/api/cmd/take", {"sid": sid}).get("cmd")
+            if mtime(turn_path(sid)) > start:  # the user typed in the terminal
+                if time.time() - pinged >= BUSY_PING_S:
+                    call(cfg, "/api/ping", {"sid": sid})
+                    pinged = time.time()
+                continue
+            r = call(cfg, "/api/cmd/take", {"sid": sid})
+            if r.get("known") is False:  # the deck restarted
+                call(cfg, "/api/event", dict(base, ts=now_ms(), st="idle", txt="Session open"))
+            cmd = r.get("cmd")
         except DeckError as e:
             time.sleep(30 if isinstance(e, CodeRejected) else 5)
             continue
@@ -1013,14 +1026,14 @@ def find_deck():
 
 
 def not_found_help():
-    text = ("No PlayDeck found on this network. Check that it shows the pairing screen or a session (not the "
+    text = ("No PlayDeck found on this network. Check that it shows a pairing code or a session (not the "
             "WiFi setup screen) and is on the same network as this computer, not a guest network.")
     if sys.platform == "darwin":
         text += (" On a Mac, also allow the app Claude Code runs in (Terminal, VS Code, ...) under System "
                  "Settings > Privacy & Security > Local Network.")
     elif sys.platform.startswith("linux") and "microsoft" in os.uname().release.lower():
         text += " WSL usually can't search the WiFi network, so the address is needed here."
-    return text + " Or use the IP address shown on its pairing screen (hold the knob for 3 seconds)."
+    return text + " Or use the IP address shown on its screen (hold the knob for 3 seconds)."
 
 
 def cmd_find(_args):
@@ -1228,7 +1241,7 @@ def cmd_pair(args):
     try:
         cfg = pair_with(host, code)
     except CodeRejected:
-        sys.exit("Pairing failed: the PlayDeck has another code. Check it on the pairing screen "
+        sys.exit("Pairing failed: the PlayDeck has another code. Check it on the deck's screen "
                  "(hold the knob for 3 seconds).")
     except DeckError as e:
         sys.exit("Pairing failed: %s" % e)
@@ -1338,18 +1351,53 @@ def cmd_setup(args):
                 found = find_deck()
                 if found:
                     print("PlayDeck found at %s. NEEDS CODE: run setup again with the 12-character code from its "
-                          "pairing screen (hold the knob for 3 seconds to open it)." % found)
+                          "screen (if it's not showing, hold the knob for 3 seconds)." % found)
                 else:
                     print(not_found_help() + " NEEDS ADDRESS AND CODE: run setup again with both.")
                 sys.exit(3)
 
     print(install_statusline()[1])
-    base = {"sid": "setup001", "proj": "PlayDeck", "ts": now_ms()}
-    if send("/api/event", dict(base, st="done", txt="Hello! This computer is connected."), timeout=3) is None:
+    try:
+        shown = say_hello(load_config())[0]
+    except DeckError:
         sys.exit("Paired, but the deck stopped answering just now. Run setup again in a moment.")
+    print("READY: %sClaude Code sessions now appear on the deck." % ("the deck showed a hello, and " if shown else ""))
+
+
+def say_hello(cfg):
+    """Greet the user on the deck's screen. Returns (shown, milliseconds, reply)."""
+    proj = one_line(os.path.basename(os.getcwd()) or "Claude Code", 26)
+    call(cfg, "/api/ping", {}, timeout=3, search=True)  # finds a deck that moved, so the next call is timed right
+    start = time.time()
+    r = call(cfg, "/api/ping", {"show": True, "proj": proj, "ts": now_ms()}, timeout=3)
+    ms = int((time.time() - start) * 1000)
+    mark_up()
+    if "shown" in r:
+        return bool(r["shown"]), ms, r
+    # Firmware from before the greeting: show it as a session for a moment
+    base = {"sid": "hello001", "proj": proj}
+    call(cfg, "/api/event", dict(base, ts=now_ms(), st="done", txt="Hello! This computer is connected."))
     time.sleep(4)
-    send("/api/event", dict(base, ts=now_ms(), st="end", txt=""))
-    print("READY: the deck showed a hello and Claude Code sessions now appear on it.")
+    call(cfg, "/api/event", dict(base, ts=now_ms(), st="end", txt=""))
+    return True, ms, r
+
+
+def cmd_ping(_args):
+    cfg = load_config()
+    if not cfg:
+        sys.exit("Not paired. Run /playdeck:setup in Claude Code.")
+    try:
+        shown, ms, r = say_hello(cfg)
+    except CodeRejected:
+        sys.exit("The PlayDeck is on the network but has another pairing code. Run /playdeck:setup to reconnect it.")
+    except DeckError as e:
+        sys.exit("No answer from the PlayDeck: %s. Is it on and past the WiFi setup screen? "
+                 "/playdeck:setup looks for it and reconnects it." % e)
+    print("The PlayDeck answered in %d ms at %s%s." % (ms, cfg.get("ip"), ", firmware " + r["fw"] if r.get("fw") else ""))
+    print("It showed a hello on its screen." if shown else
+          "Its screen is busy (an approval is waiting, for example), so it didn't show the hello.")
+    if "sessions" in r:
+        print("Claude Code sessions on the deck: %d." % r["sessions"])
 
 
 def cmd_status(_args):
@@ -1417,7 +1465,8 @@ def main():
                 pass
         return
     commands = {"find": cmd_find, "pair": cmd_pair, "install-statusline": cmd_install_statusline,
-                "status": cmd_status, "test": cmd_test, "wait": cmd_wait, "setup": cmd_setup}
+                "status": cmd_status, "test": cmd_test, "wait": cmd_wait, "setup": cmd_setup,
+                "ping": cmd_ping}
     if cmd not in commands:
         sys.exit("unknown command %r\n\n%s" % (cmd, __doc__))
     commands[cmd](args)

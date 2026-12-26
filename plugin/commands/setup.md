@@ -14,8 +14,8 @@ or, if you only have PowerShell:
 Then act on its output:
 
 - **`READY`**: go to "When it's ready".
-- **`NEEDS CODE`**: ask the user for the 12-character code on the deck's pairing screen (hold the knob for 3 seconds to open it), then run setup again with `<code>`. Mention that plugging the deck into this computer with a USB cable also works, without a code.
-- **`NEEDS ADDRESS AND CODE`**: pass on the hints it printed. If the deck is on and on the same WiFi, ask for the IP address and code on its pairing screen and run setup again with `<ip> <code>`.
+- **`NEEDS CODE`**: ask the user for the 12-character code on the deck's screen (if it's not showing, hold the knob for 3 seconds), then run setup again with `<code>`. Mention that plugging the deck into this computer with a USB cable also works, without a code.
+- **`NEEDS ADDRESS AND CODE`**: pass on the hints it printed. If the deck is on and on the same WiFi, ask for the IP address and code on its screen and run setup again with `<ip> <code>`.
 - **Not on WiFi yet**: the deck shows a QR code. The user scans it with a phone and chooses the WiFi network this computer uses. Run setup again when they say it's done.
 - **Python not found** (exit code 127): the plugin needs Python 3.9 or newer. macOS: `xcode-select --install`. Windows: `winget install Python.Python.3.13`. Linux: the distribution's `python3` package. Offer to run it, then run setup again.
 - **Anything else**: tell the user what it said.

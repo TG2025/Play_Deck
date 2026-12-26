@@ -29,4 +29,5 @@ First public release.
 - Flashing over USB without the BOOT button
 - WiFi network shared with the music controller firmware
 - Claude Code plugin for macOS, Linux and Windows. `/playdeck:setup` connects the deck in one step, without typing a code when it's plugged in by USB
+- Status screen (hold the knob) with a connection test, and `/playdeck:ping` to say hello on the deck
 - The computer finds the deck again when its address changes, and Claude says so when the pairing code no longer matches

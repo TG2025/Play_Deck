@@ -40,6 +40,8 @@ static long tzOff = 0;            // seconds east of UTC, from the helper
 static char token[13] = {0};       // 12 chars, no dashes — the HMAC key
 static char tokenPretty[15] = {0}; // ABCD-EFGH-JKLM for the screen
 static bool paired = false;
+static uint32_t heardMs = 0, wrongCodeMs = 0;
+static const uint32_t WRONG_CODE_SHOW_MS = 3UL * 60UL * 1000UL;  // the helper retries every 30 s
 
 static String currentNonce;
 static uint32_t recentNonces[32];
@@ -59,6 +61,7 @@ void regeneratePairingCode() {
   token[12] = '\0';
   formatToken();
   paired = false;
+  heardMs = wrongCodeMs = 0;
   prefs.putString("token", token);
   prefs.putBool("paired", false);
   uiDirty = true;
@@ -66,6 +69,9 @@ void regeneratePairingCode() {
 
 const char* pairingCode() { return tokenPretty; }
 bool isPaired() { return paired; }
+uint32_t computerHeardMs() { return heardMs; }
+uint32_t oldCodeMs() { return wrongCodeMs; }
+bool oldCodeSeen() { return wrongCodeMs && deckMillis() - wrongCodeMs < WRONG_CODE_SHOW_MS; }
 
 // ---------------------------------------------------------------------------
 // Signing
@@ -111,7 +117,11 @@ static bool authenticate(String& body) {
   }
   char expect[65];
   hmacHex("POST\n" + server.uri() + "\n" + nonce + "\n" + body, expect);
-  if (!constantTimeEq(expect, sig.c_str(), 64)) return false;
+  if (!constantTimeEq(expect, sig.c_str(), 64)) {  // a helper, but paired with another code
+    wrongCodeMs = max<uint32_t>(1, deckMillis());
+    uiDirty = true;
+    return false;
+  }
   if (nonceSeen(nonce)) return false;
 
   currentNonce = nonce;
@@ -120,7 +130,6 @@ static bool authenticate(String& body) {
     prefs.putBool("paired", true);
     uiDirty = true;
   }
-  lastWakeMs = deckMillis();
   return true;
 }
 
@@ -160,7 +169,7 @@ long deckTzOffset() { return tzOff; }
 
 // Wrap a handler: authenticate, parse JSON, run, reply.
 template <typename F>
-static void handleSigned(F fn) {
+static void handleSigned(F fn, bool wakes = true) {
   String body;
   if (!authenticate(body)) { unauthorized(); return; }
   JsonDocument req;
@@ -175,6 +184,8 @@ static void handleSigned(F fn) {
     reply("{\"ok\":true,\"ignored\":true}");
     return;
   }
+  if (server.uri() != "/api/debug") heardMs = max<uint32_t>(1, deckMillis());  // debug tools aren't Claude
+  if (wakes) lastWakeMs = deckMillis();  // news lights the screen; the helper's polling doesn't
   JsonDocument res;
   fn(req.as<JsonObject>(), res);
   String out;
@@ -316,10 +327,28 @@ static void onPermissionCancel(JsonObject req, JsonDocument& res) {
   res["ok"] = true;
 }
 
+// The helper checks the connection. With "show", the deck says hello on its screen too.
+static void onPing(JsonObject req, JsonDocument& res) {
+  res["ok"] = true;
+  res["v"] = 1;
+  res["fw"] = FW_VERSION;
+  res["sessions"] = sessionCount();
+  if (req["show"] | false) {
+    lastWakeMs = deckMillis();
+    res["shown"] = uiShowPing(req["proj"] | "");
+  }
+  Session* s = findSession(req["sid"] | "");
+  if (s) s->lastSeen = deckMillis();  // still open, however quiet
+}
+
 // The helper's background waiter asks for a command picked on the deck. Taking it
-// clears it, so each command is delivered once.
+// clears it, so each command is delivered once. The asking also shows that the session is
+// still open. "known": false asks the helper to introduce a session this deck doesn't have
+// (it restarted); not when the list is full, or sessions would keep pushing each other out.
 static void onCmdTake(JsonObject req, JsonDocument& res) {
   Session* s = findSession(req["sid"] | "");
+  if (s) s->lastSeen = deckMillis();
+  else if (sessionCount() < MAX_SESSIONS) res["known"] = false;
   if (!s || !s->pendingCmd[0]) { res["cmd"] = nullptr; return; }
   res["cmd"] = s->pendingCmd;
   s->pendingCmd[0] = '\0';
@@ -385,7 +414,7 @@ static void setupRoutes() {
   });
 
   server.on("/api/ping", HTTP_POST, []() {
-    handleSigned([](JsonObject, JsonDocument& res) { res["ok"] = true; res["v"] = 1; });
+    handleSigned(onPing, false);
   });
   server.on("/api/event", HTTP_POST, []() { handleSigned(onEvent); });
   server.on("/api/tasks", HTTP_POST, []() { handleSigned(onTasks); });
@@ -393,7 +422,7 @@ static void setupRoutes() {
   server.on("/api/perm", HTTP_POST, []() { handleSigned(onPermission); });
   server.on("/api/perm/poll", HTTP_POST, []() { handleSigned(onPermissionPoll); });
   server.on("/api/perm/cancel", HTTP_POST, []() { handleSigned(onPermissionCancel); });
-  server.on("/api/cmd/take", HTTP_POST, []() { handleSigned(onCmdTake); });
+  server.on("/api/cmd/take", HTTP_POST, []() { handleSigned(onCmdTake, false); });
   server.on("/api/prompts", HTTP_POST, []() { handleSigned(onPrompts); });
   server.on("/api/debug", HTTP_POST, []() { handleSigned(onDebug); });
   server.on("/api/shot", HTTP_POST, onShot);

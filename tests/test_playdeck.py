@@ -48,6 +48,7 @@ class Case(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.pd = load("playdeck", "plugin", "scripts", "playdeck.py")
         mock_device.log_lines.clear()
+        mock_device.sessions.clear()
         handler = type("Handler", (mock_device.Handler,), {"code": CODE})
         self.port = self.serve(handler)
         self.host = "127.0.0.1:%d" % self.port
@@ -206,6 +207,73 @@ class Setup(Case):
         with self.usb("", CODE, ""), self.assertRaises(SystemExit) as e:
             self.pd.cmd_setup([])
         self.assertIn("not on WiFi", str(e.exception.code))
+
+
+class Ping(Case):
+    def test_shows_a_hello(self):
+        self.pd.pair_with(self.host, CODE)
+        out = self.run_cmd(self.pd.cmd_ping, [])
+        self.assertIn("showed a hello", out)
+        self.assertEqual(mock_device.log_lines[-1]["req"]["proj"], os.path.basename(os.getcwd()))
+
+    def test_older_firmware_gets_a_hello_as_a_session(self):
+        route = mock_device.Handler.route
+
+        def old_route(handler, req):
+            return {"ok": True, "v": 1} if handler.path == "/api/ping" else route(handler, req)
+        self.pd.pair_with(self.host, CODE)
+        with mock.patch.object(mock_device.Handler, "route", old_route), mock.patch.object(self.pd.time, "sleep"):
+            self.assertIn("showed a hello", self.run_cmd(self.pd.cmd_ping, []))
+        self.assertEqual([r["req"].get("st") for r in mock_device.log_lines[-2:]], ["done", "end"])
+
+    def test_says_what_is_wrong(self):
+        self.pd.save_config({"host": "127.0.0.1", "ip": "127.0.0.1", "port": self.port, "code": OTHER_CODE})
+        with self.assertRaises(SystemExit) as e:
+            self.pd.cmd_ping([])
+        self.assertIn("another pairing code", str(e.exception.code))
+
+
+class Waiting(Case):
+    """The background hook: takes prompts while Claude is idle, only pings while it's busy."""
+
+    def start(self, sid):
+        self.pd.pair_with(self.host, CODE)
+        self.pd.BUSY_PING_S = 0
+        t = threading.Thread(target=self.pd.cmd_wait, args=([],), daemon=True)
+        data = {"session_id": sid, "cwd": "/x/My project"}
+        with mock.patch.object(self.pd, "read_stdin_json", return_value=data):
+            t.start()
+            self.until(lambda: os.path.exists(self.pd.waiter_path(sid)))
+
+        def stop():
+            self.pd.remove(self.pd.waiter_path(sid))  # as when the session ends
+            t.join(5)
+            self.assertFalse(t.is_alive())
+        self.addCleanup(stop)
+
+    def until(self, condition):
+        end = time.time() + 6
+        while not condition():
+            self.assertLess(time.time(), end, "timed out")
+            time.sleep(0.05)
+
+    def test_a_restarted_deck_gets_its_session_back(self):
+        self.start("s4")
+        self.until(lambda: "s4" in mock_device.sessions)
+        mock_device.sessions.clear()
+        self.until(lambda: "s4" in mock_device.sessions)
+        self.assertEqual([r["req"]["proj"] for r in mock_device.log_lines if r["path"] == "/api/event"][-1],
+                         "My project")
+
+    def test_a_busy_claude_keeps_in_touch_but_takes_nothing(self):
+        self.start("s5")
+        self.until(lambda: "/api/cmd/take" in self.paths())
+        self.pd.touch(self.pd.turn_path("s5"))
+        self.until(lambda: self.paths()[-2:] == ["/api/ping"] * 2)
+        mock_device.pending_cmds["s5"] = "Later"
+        seen = len(self.paths())
+        self.until(lambda: len(self.paths()) > seen + 1)
+        self.assertEqual(mock_device.pending_cmds.pop("s5"), "Later")
 
 
 class Settings(Case):

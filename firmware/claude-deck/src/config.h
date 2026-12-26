@@ -3,6 +3,10 @@
 
 #include <Arduino.h>
 
+#ifndef FW_VERSION
+#define FW_VERSION "dev"  // release builds set this from the git tag
+#endif
+
 // ---------------------------------------------------------------------------
 // Pins (same PCB as the Spotify firmware — see firmware/spotify/src/hardware.h)
 // ---------------------------------------------------------------------------
