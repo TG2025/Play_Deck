@@ -9,7 +9,7 @@ Each firmware is its own [PlatformIO](https://platformio.org/) project. They sha
 | Firmware | Folder | Build environment |
 |---|---|---|
 | Music controller for Spotify | `firmware/spotify/` | `playdeck` |
-| Claude Deck | `firmware/claude-deck/` | `claude_deck` (and `claude_deck_dev`) |
+| Playdeck AI | `firmware/claude-deck/` | `claude_deck` (and `claude_deck_dev`) |
 
 In VS Code, install the PlatformIO extension and open `Play_Deck.code-workspace`. From a terminal, in a firmware folder:
 
@@ -22,7 +22,7 @@ pio run -t erase        # wipe the whole flash, including saved settings
 
 The first build downloads the toolchain and libraries, which takes a few minutes. PlatformIO needs Python 3.10 or newer; the VS Code extension brings its own.
 
-The Claude Deck firmware runs the USB port as a keyboard plus serial port. It restarts into the bootloader when a flashing tool asks for it, so uploads don't need the BOOT button; `src/usb_flash.cpp` explains how. Keep that working when you change anything about USB: to reach the BOOT button, users have to open the case. If the firmware crashes at boot and an upload can't connect, hold BOOT while plugging in the cable.
+The Playdeck AI firmware runs the USB port as a keyboard plus serial port. It restarts into the bootloader when a flashing tool asks for it, so uploads don't need the BOOT button; `src/usb_flash.cpp` explains how. Keep that working when you change anything about USB: to reach the BOOT button, users have to open the case. If the firmware crashes at boot and an upload can't connect, hold BOOT while plugging in the cable.
 
 ## Board settings
 
@@ -46,19 +46,19 @@ Both `platformio.ini` files use the `esp32-s3-devkitc-1` board definition with 8
 |---|---|
 | Pins for buttons and the knob | `firmware/spotify/src/hardware.h`, `firmware/claude-deck/src/config.h` |
 | Display pins, panel driver, rotation | `src/LGFX_Config.hpp` in each firmware |
-| Which button does what on the Claude Deck | The `BTN_*` values in `firmware/claude-deck/src/config.h` |
+| Which button does what on Playdeck AI | The `BTN_*` values in `firmware/claude-deck/src/config.h` |
 | Screens of the music controller | `firmware/spotify/src/display_manager.cpp` |
 | Logo art, boot animation timing and layout, look of the setup web pages, the shared WiFi network (both firmwares) | `firmware/common/` |
 | What comes out of the toaster at boot | `drawBoot` in `firmware/spotify/src/loading_animation.cpp` (the CD) and `firmware/claude-deck/src/ui.cpp` (the pet) |
 | Spotify calls and the setup web page | `firmware/spotify/src/spotify_api.cpp` |
-| Screens of the Claude Deck | `firmware/claude-deck/src/ui.cpp` |
+| Screens of Playdeck AI | `firmware/claude-deck/src/ui.cpp` |
 | The pet | `firmware/claude-deck/src/pet.cpp` |
 | The Bug Hop game | `firmware/claude-deck/src/game.cpp` |
-| What the computer sends to the Claude Deck | `plugin/scripts/playdeck.py` and `firmware/claude-deck/src/deck_server.cpp` |
+| What the computer sends to Playdeck AI | `plugin/scripts/playdeck.py` and `firmware/claude-deck/src/deck_server.cpp` |
 
 Architecture notes for each firmware are in [spotify.md](spotify.md#how-it-works) and [claude-deck.md](claude-deck.md#protocol).
 
-## Working on the Claude Deck without hardware
+## Working on Playdeck AI without hardware
 
 `tools/mock_device.py` implements the same signed HTTP API as the firmware, so the plugin can be developed and tested on a computer alone:
 
@@ -85,14 +85,14 @@ The two firmwares are versioned separately, following [semantic versioning](http
 | Firmware | Tag | Example |
 |---|---|---|
 | Music controller for Spotify | `spotify-v<version>` | `spotify-v1.0.0` |
-| Claude Deck | `claude-deck-v<version>` | `claude-deck-v1.2.0` |
+| Playdeck AI | `claude-deck-v<version>` | `claude-deck-v1.2.0` |
 
 Pushing such a tag runs `.github/workflows/release.yml`. It builds that firmware with the version compiled in (printed on the serial port at boot), and publishes a GitHub release with the full flash image, its SHA-256 checksum, a build provenance attestation and generated release notes. A version with a suffix, such as `1.1.0-beta.1`, is published as a pre-release.
 
 To make a release:
 
 1. Add the changes to `CHANGELOG.md` under the new version.
-2. For the Claude Deck, raise the version in `plugin/.claude-plugin/plugin.json` if the plugin changed.
+2. For Playdeck AI, raise the version in `plugin/.claude-plugin/plugin.json` if the plugin changed.
 3. Merge to `main`, then tag that commit and push the tag:
 
 ```

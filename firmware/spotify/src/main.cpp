@@ -25,7 +25,7 @@
 #include "display_manager.h" // This will bring in LovyanGFX
 #include "loading_animation.h" // Boot animation, connecting and setup screens
 #include <Preferences.h>       // named here so PlatformIO links it for wifi_store.h
-#include "wifi_store.h"        // WiFi network shared with the Claude Deck firmware (firmware/common)
+#include "wifi_store.h"        // WiFi network shared with the Playdeck AI firmware (firmware/common)
 #include "log.h"
 
 #ifndef FW_VERSION
@@ -92,7 +92,7 @@ void menuGoBack();
 void updatePlaybackInfo();
 void updatePlaybackDisplay(const SpotifyPlaybackState& state);
 
-// Take over the WiFi network the Claude Deck firmware saved on this deck (or this
+// Take over the WiFi network the Playdeck AI firmware saved on this deck (or this
 // firmware, before its settings were erased), so switching firmware doesn't mean
 // setting WiFi up again. A network already stored here keeps its place; one that
 // is new becomes the active network, since it is the one that last worked.
@@ -536,7 +536,7 @@ void loop() {
         if (!wifiSuccessShown) {
           LOGD("wifi", "connected, showing success message");
           updateLoadingMessage("WiFi connected!");
-          sharedWifiSave(config.wifiSSID, config.wifiPassword);  // the Claude Deck firmware reads this
+          sharedWifiSave(config.wifiSSID, config.wifiPassword);  // the Playdeck AI firmware reads this
           wifiSuccessStartTime = millis();
           wifiSuccessShown = true;
         }
@@ -912,7 +912,7 @@ void enterSetupMode() {
     setupModeRetryTimer = millis(); // arm the periodic stored-network retry
     LOGI("sys", "AP \"%s\" up at %s", getAPSSID().c_str(), getAPIPAddress().c_str());
     
-    // QR code, hotspot name and password (same screen as the Claude Deck firmware)
+    // QR code, hotspot name and password (same screen as the Playdeck AI firmware)
     showWifiSetupScreen(getAPSSID().c_str(), getAPPassword().c_str(),
                         hasWiFiConfig() ? "Saved networks are retried every 5 minutes" : nullptr);
 
@@ -932,7 +932,7 @@ void enterSetupMode() {
 
 // Connect to WiFi
 void connectToWiFi() {
-  // Logo screen with the network's name, as on the Claude Deck
+  // Logo screen with the network's name, as on Playdeck AI
   char connMsg[64];
   if (config.wifiSSID.length() > 0) snprintf(connMsg, sizeof(connMsg), "Connecting to %s", config.wifiSSID.c_str());
   else snprintf(connMsg, sizeof(connMsg), "Connecting to WiFi...");

@@ -45,7 +45,7 @@ static bool loadFromSpotifyFirmware(String& ssid, String& password) {
 }
 
 // The network shared with the Spotify firmware (firmware/common/wifi_store.h, which also
-// covers where older Claude Deck versions kept it). Failing that, the Spotify firmware's
+// covers where older Playdeck AI versions kept it). Failing that, the Spotify firmware's
 // own settings. Whatever is found is copied to the shared place.
 bool wifiLoadSaved(String& ssid, String& password) {
   if (!sharedWifiLoad(ssid, password) && !loadFromSpotifyFirmware(ssid, password)) return false;

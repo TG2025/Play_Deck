@@ -4,7 +4,7 @@
   "folders": [
     { "name": "Play_Deck (repo)", "path": "." },
     { "name": "Spotify firmware", "path": "firmware/spotify" },
-    { "name": "Claude Deck firmware", "path": "firmware/claude-deck" }
+    { "name": "Playdeck AI firmware", "path": "firmware/claude-deck" }
   ],
   "settings": {
     "files.exclude": { "**/.pio": true }

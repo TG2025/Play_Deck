@@ -25,7 +25,7 @@ This firmware turns the PlayDeck into a physical remote for Spotify. It connects
 
 If the connection fails, the PlayDeck returns to the setup hotspot so you can try again.
 
-If the Claude Deck firmware was on this PlayDeck before and had WiFi set up, this step is skipped: the two firmwares share the saved network (see [Storage](#storage)).
+If the Playdeck AI firmware was on this PlayDeck before and had WiFi set up, this step is skipped: the two firmwares share the saved network (see [Storage](#storage)).
 
 ### 2. Open the PlayDeck's page
 
@@ -150,7 +150,7 @@ Access tokens are refreshed 60 seconds before they expire.
 
 Settings live in `/config.json` on LittleFS, with a list of WiFi networks and a list of Spotify accounts, one of each active. The current album art is cached as `/cover.jpg`. The `SpotifyConfig` struct is a flat view of the active network and account; use `hasWiFiConfig()`, `hasSpotifyCredentials()` and `hasSpotifyTokens()` to check state.
 
-The network that last connected is also written to NVS (`firmware/common/wifi_store.h`), where the Claude Deck firmware reads it. At boot, a network found there that isn't in `/config.json` yet is added and made active.
+The network that last connected is also written to NVS (`firmware/common/wifi_store.h`), where the Playdeck AI firmware reads it. At boot, a network found there that isn't in `/config.json` yet is added and made active.
 
 ### Constraints
 

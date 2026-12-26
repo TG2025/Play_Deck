@@ -1,9 +1,6 @@
-// The Claude Deck pet: an orange pixel-art critter with a spark on its head.
-//
-// It's drawn from a 14 x 11 grid of square blocks (rows 0-2: spark, 3-9: body,
-// 10: legs). Every pose is the same body with different eyes, mouth, arms and legs,
-// so new moods need no bitmaps. Drawing goes through a fill callback set by the UI,
-// which takes care of clipping to the band being rendered.
+// Melty, the Playdeck pet: a slice of toast with a pat of butter and orange feet, on a 14 x 11 grid of
+// square blocks (rows 0-9: slice, 10: feet). Every pose is the same slice with different
+// eyes, mouth, arms and feet. Drawing goes through a fill callback set by the UI.
 #pragma once
 
 #include <Arduino.h>
@@ -37,7 +34,7 @@ struct PetPose {
   PetMouth mouth = MOUTH_NONE;
   PetArms arms = ARMS_SIDE;
   PetLegs legs = LEGS_STAND;
-  PetSpark spark = SPARK_PLUS;
+  PetSpark spark = SPARK_NONE;
   int8_t squash = 0;   // >0 flattens the body by that many rows, <0 stretches it
   bool blush = false;
   int8_t dy = 0;       // pixel offset for hops (negative = up)
@@ -46,7 +43,7 @@ struct PetPose {
 typedef void (*PetFillFn)(int x, int y, int w, int h, uint16_t color);
 
 struct PetColors {
-  uint16_t body, shade, light, spark, eye, blush;
+  uint16_t body, crust, shade, spot, butter, shine, feet, spark, eye, blush;
 };
 
 void petInit(PetFillFn fill, const PetColors& colors);

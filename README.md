@@ -15,7 +15,7 @@ PlayDeck is a small desk controller made by [Toasty Gear](https://www.toastygear
 
 ## Get the hardware
 
-PlayDecks are sold at **[toastygear.com](https://www.toastygear.com/)**. Toasty Gear flashes each one with the latest firmware during assembly, so it arrives ready to set up. You can choose which firmware comes pre-flashed: the music controller or the coding assistant (Claude Deck). You can switch to the other one later.
+PlayDecks are sold at **[toastygear.com](https://www.toastygear.com/)**. Toasty Gear flashes each one with the latest firmware during assembly, so it arrives ready to set up. You can choose which firmware comes pre-flashed: the music controller or the coding assistant (Playdeck AI). You can switch to the other one later.
 
 ## Firmware
 
@@ -24,7 +24,7 @@ There are two firmwares. They run on the same hardware and you switch between th
 | Firmware | What it does | Guide |
 |---|---|---|
 | **Music controller for Spotify** | Play, pause, skip, like and set the volume from your desk, with album art and track info on screen. Talks to the Spotify Web API over WiFi. | [docs/spotify.md](docs/spotify.md) |
-| **Claude Deck** | A companion for [Claude Code](https://claude.com/claude-code): live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/claude-deck.md](docs/claude-deck.md) |
+| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code): live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/claude-deck.md](docs/claude-deck.md) |
 
 ## Get started
 
@@ -32,7 +32,7 @@ There are two firmwares. They run on the same hardware and you switch between th
 
 **Want to update without installing anything?** Use the [web flasher on toastygear.com](https://www.toastygear.com/pages/firmware) in Chrome or Edge on a computer. Plug in the PlayDeck, click Update and wait for it to finish. It currently installs the music controller firmware. We aim to keep the web flasher and this repository on the same release version.
 
-**Prefer the command line, or want Claude Deck?** When a release is available on the [Releases](../../releases) page, download its firmware image and flash it:
+**Prefer the command line, or want Playdeck AI?** When a release is available on the [Releases](../../releases) page, download its firmware image and flash it:
 
 ```
 pip install esptool
@@ -41,7 +41,7 @@ esptool --chip esp32s3 write-flash 0x0 playdeck-<firmware>-<version>.bin
 
 If the upload can't connect, hold the BOOT button while plugging in the USB cable and try again.
 
-The release image also overwrites the area where the Claude Deck firmware keeps its pairing code and where the two firmwares share the WiFi network, so you pair again after flashing it. (The Claude Deck firmware can still take the WiFi network from the music controller's own settings, which the image leaves alone.) Building from source and uploading with PlatformIO keeps them.
+The release image also overwrites the area where the Playdeck AI firmware keeps its pairing code and where the two firmwares share the WiFi network, so you pair again after flashing it. (The Playdeck AI firmware can still take the WiFi network from the music controller's own settings, which the image leaves alone.) Building from source and uploading with PlatformIO keeps them.
 
 **Want to build it yourself?** Install [VS Code](https://code.visualstudio.com/) with the [PlatformIO](https://platformio.org/install/ide?install=vscode) extension, open `Play_Deck.code-workspace`, pick a firmware in the status bar and click Upload. Or from a terminal:
 
@@ -54,7 +54,7 @@ All libraries are pinned and downloaded by PlatformIO. Nothing has to be install
 
 ## Make it yours
 
-The music controller and Claude Deck are two uses for PlayDeck, but the hardware is a versatile platform: a screen, buttons, a knob, WiFi and USB on a chip you can program. More applications are welcome, whether that's a smart home remote, a timer, a game or something we haven't thought of.
+The music controller and Playdeck AI are two uses for PlayDeck, but the hardware is a versatile platform: a screen, buttons, a knob, WiFi and USB on a chip you can program. More applications are welcome, whether that's a smart home remote, a timer, a game or something we haven't thought of.
 
 We encourage you to hack it. Start with the [hacking guide](docs/hacking.md) and the [hardware reference](docs/hardware.md), and see [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to share your changes here.
 
@@ -66,8 +66,8 @@ There's an active, growing community on **[Discord](https://discord.com/invite/t
 
 ```
 firmware/spotify/       Music controller firmware (PlatformIO project)
-firmware/claude-deck/   Claude Deck firmware (PlatformIO project)
-plugin/                 Claude Code plugin, the computer side of Claude Deck
+firmware/claude-deck/   Playdeck AI firmware (PlatformIO project)
+plugin/                 Claude Code plugin, the computer side of Playdeck AI
 tools/                  Desktop simulator of the deck, screenshot tool, logo converter
 docs/                   User guides, hardware reference, hacking guide
 ```
@@ -76,7 +76,7 @@ docs/                   User guides, hardware reference, hacking guide
 
 - [Hardware](docs/hardware.md): parts, pin assignments, how to build your own
 - [Music controller for Spotify](docs/spotify.md): setup, controls, troubleshooting, how it works
-- [Claude Deck](docs/claude-deck.md): setup, controls, security, protocol
+- [Playdeck AI](docs/claude-deck.md): setup, controls, security, protocol
 - [Hacking guide](docs/hacking.md): building, where things live, common changes, releasing
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 

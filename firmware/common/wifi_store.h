@@ -7,7 +7,7 @@
 
 #define SHARED_WIFI_NAMESPACE "playdeck"
 
-#define LEGACY_WIFI_NAMESPACE "claudewifi"  // where Claude Deck kept it before it was shared
+#define LEGACY_WIFI_NAMESPACE "claudewifi"  // where Playdeck AI kept it before it was shared
 
 static inline bool wifiStoreRead(const char* ns, String& ssid, String& password) {
   Preferences p;
@@ -21,7 +21,7 @@ static inline bool wifiStoreRead(const char* ns, String& ssid, String& password)
   return true;
 }
 
-// The shared network, or the one an older Claude Deck version saved on this deck.
+// The shared network, or the one an older Playdeck AI version saved on this deck.
 static inline bool sharedWifiLoad(String& ssid, String& password) {
   return wifiStoreRead(SHARED_WIFI_NAMESPACE, ssid, password) ||
          wifiStoreRead(LEGACY_WIFI_NAMESPACE, ssid, password);

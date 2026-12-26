@@ -26,6 +26,6 @@ For security problems, see [SECURITY.md](SECURITY.md) instead.
 - Match the style of the file you're editing.
 - The device has no PSRAM, so watch memory use.
 - Update the docs when behaviour changes, and add a line to `CHANGELOG.md`.
-- Keep debug-only features of the Claude Deck behind `#ifdef DECK_DEV`.
+- Keep debug-only features of Playdeck AI behind `#ifdef DECK_DEV`.
 
 By contributing, you agree that your contribution is released under the [MIT License](LICENSE).

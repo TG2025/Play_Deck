@@ -28,7 +28,7 @@ jobs:
         run: |
           case "$TAG" in
             spotify-v*)     name=spotify;     env=playdeck;    title="Music controller for Spotify" ;;
-            claude-deck-v*) name=claude-deck; env=claude_deck; title="Claude Deck" ;;
+            claude-deck-v*) name=claude-deck; env=claude_deck; title="Playdeck AI" ;;
             *) echo "Unexpected tag $TAG"; exit 1 ;;
           esac
           version="${TAG#"$name"-v}"

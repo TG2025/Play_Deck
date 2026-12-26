@@ -1,4 +1,4 @@
-// Claude Deck — build-time configuration
+// Playdeck AI — build-time configuration
 #pragma once
 
 #include <Arduino.h>

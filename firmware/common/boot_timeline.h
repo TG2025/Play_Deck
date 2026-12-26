@@ -1,5 +1,5 @@
 // Boot animation timeline and layout, shared by both firmwares so they open the same way.
-// They differ in what the gear turns into, and the wordmark. Claude Deck: the pet, which
+// They differ in what the gear turns into, and the wordmark. Playdeck AI: the pet, which
 // climbs out and hops down as below. Spotify: a CD, which stays in the slot spinning, so
 // everything from 2200 on is its own (see its loading_animation.cpp).
 //

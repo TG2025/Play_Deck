@@ -1,7 +1,7 @@
 /*
  * Boot animation and the setup / connecting screens (see loading_animation.h).
  *
- * Animated screens are drawn like the Claude Deck does it: into a full-width band
+ * Animated screens are drawn like Playdeck AI does it: into a full-width band
  * sprite, one band at a time, and pushed, so nothing flickers. The band is 40 rows
  * (26 KB) and only exists while a logo screen is up; this firmware needs its heap
  * for TLS. Screens that don't move are drawn straight to the display.

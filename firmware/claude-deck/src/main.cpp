@@ -1,5 +1,5 @@
 /*
- * Claude Deck — PlayDeck firmware that turns the device into a Claude Code companion.
+ * Playdeck AI — PlayDeck firmware that turns the device into a Claude Code companion.
  *
  * Shows what Claude Code is doing (state, current tool, task list, context and
  * plan usage) and lets you approve or deny permission requests with the buttons.
@@ -32,7 +32,7 @@ void setup() {
   kbBegin();
   gameBegin();
   netBegin();
-  Serial.println("[deck] Claude Deck firmware " FW_VERSION);
+  Serial.println("[deck] Playdeck AI firmware " FW_VERSION);
   Serial.printf("[deck] pairing code %s, free heap %lu\n", pairingCode(), (unsigned long)ESP.getFreeHeap());
 }
 

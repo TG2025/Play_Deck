@@ -1,4 +1,4 @@
-# Claude Deck
+# Playdeck AI
 
 This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code):
 
@@ -10,7 +10,7 @@ This firmware turns the PlayDeck into a companion for [Claude Code](https://clau
 - **Stop**: hold BACK to press Esc and interrupt Claude
 - **Bug Hop**: a little side-scroller to play while Claude works (the pet hops over bugs); Claude's status stays on screen
 - **Send to Claude**: pick a prompt with the knob ("Continue", "Run the tests and fix any failures", ...) and Claude gets it as your next message
-- **A pet**: an orange pixel critter hops out of the Toasty Gear toaster at boot and lives on the home screen. It thinks, types on a tiny laptop, waves when Claude needs you, celebrates finished turns, gets hearts when you approve quickly, and gets dizzy if you spin the knob fast. With no session running it sleeps in the toaster under a clock.
+- **A pet**: Melty, a slice of toast with a pat of melting butter, hops out of the Toasty Gear toaster at boot and lives on the home screen. It thinks, types on a tiny laptop, waves when Claude needs you, celebrates finished turns, gets hearts when you approve quickly, and gets dizzy if you spin the knob fast. With no session running it sleeps in the toaster under a clock.
 
 It runs over WiFi only. Nothing needs to be installed on the computer except a Claude Code plugin (a Python script with no dependencies).
 
@@ -24,7 +24,7 @@ It runs over WiFi only. Nothing needs to be installed on the computer except a C
 
 ## 1. Flash the firmware
 
-Download a release image and flash it as described in the [README](../README.md#get-started), or build it: `firmware/claude-deck/` is a PlatformIO project. In VS Code, open `Play_Deck.code-workspace` from the repo root, switch to the "Claude Deck firmware" project and click Upload. From a terminal, run `pio run -t upload` in `firmware/claude-deck/`. Libraries are pinned in `platformio.ini`, so there's nothing to install by hand. The deck restarts into its bootloader by itself for an upload. If an upload can't connect, for example because the firmware crashes at boot, hold BOOT while plugging in the cable and upload again.
+Download a release image and flash it as described in the [README](../README.md#get-started), or build it: `firmware/claude-deck/` is a PlatformIO project. In VS Code, open `Play_Deck.code-workspace` from the repo root, switch to the "Playdeck AI firmware" project and click Upload. From a terminal, run `pio run -t upload` in `firmware/claude-deck/`. Libraries are pinned in `platformio.ini`, so there's nothing to install by hand. The deck restarts into its bootloader by itself for an upload. If an upload can't connect, for example because the firmware crashes at boot, hold BOOT while plugging in the cable and upload again.
 
 It's independent of the Spotify firmware, except that the two share the saved WiFi network: set it up in one and the other connects by itself. The pairing code is kept in NVS. Uploading either firmware with PlatformIO leaves the other's settings alone, so you can switch back and forth.
 

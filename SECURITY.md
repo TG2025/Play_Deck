@@ -17,9 +17,9 @@ These are design trade-offs of the current firmware. They are documented here so
 - **Open setup hotspot.** The `PlayDeck_Setup` hotspot has no password. The WiFi password you enter on it is sent unencrypted over that hotspot.
 - **Credentials at rest.** WiFi passwords and Spotify tokens are stored unencrypted in the device's flash. Erase the flash (`pio run -t erase`) before giving the device away.
 
-### Claude Deck
+### Playdeck AI
 
 - **Plain HTTP.** Requests between the computer and the deck are signed, so they can't be forged or changed, but they aren't encrypted. Someone on the same network can read the status text and the commands waiting for approval.
 - **The pairing code is the key.** Anyone who has it can send requests to the deck. It is stored in `~/.claude/playdeck/config.json` on the computer and in the device's flash.
 
-The Claude Deck's protections are described in [docs/claude-deck.md](docs/claude-deck.md#security).
+Playdeck AI's protections are described in [docs/claude-deck.md](docs/claude-deck.md#security).

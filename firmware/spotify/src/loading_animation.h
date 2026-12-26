@@ -1,7 +1,7 @@
 /*
  * Boot animation and the setup / connecting screens of the Spotify firmware.
  *
- * These follow the Claude Deck firmware's look: same logo art, boot timeline and layout
+ * These follow the Playdeck AI firmware's look: same logo art, boot timeline and layout
  * (firmware/common), same fonts and colours (ui_style.h).
  */
 

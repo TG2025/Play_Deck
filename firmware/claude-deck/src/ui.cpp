@@ -69,7 +69,7 @@ static uint32_t knobTimes[10];
 static uint8_t knobIdx = 0;
 
 // Palette
-static uint16_t C_BG, C_PANEL, C_TEXT, C_MUTED, C_FAINT, C_ORANGE, C_ORANGE_D, C_ORANGE_H, C_SPARK,
+static uint16_t C_BG, C_PANEL, C_TEXT, C_MUTED, C_FAINT, C_ORANGE, C_ORANGE_D, C_ORANGE_H, C_KEYCAP,
     C_EYE, C_BLUE, C_GREEN, C_YELLOW, C_RED, C_PINK, C_LAPTOP, C_LAPTOP_D, C_SCREEN;
 
 static void initPalette() {
@@ -81,7 +81,7 @@ static void initPalette() {
   C_ORANGE   = tft.color565(217, 119, 87);   // Claude orange
   C_ORANGE_D = tft.color565(172, 84, 58);
   C_ORANGE_H = tft.color565(240, 158, 128);
-  C_SPARK    = tft.color565(252, 206, 176);
+  C_KEYCAP   = tft.color565(254, 93, 3);     // the PlayDeck's orange keys: Melty's feet, confetti
   C_EYE      = tft.color565(22, 18, 18);
   C_BLUE     = tft.color565(96, 156, 235);
   C_GREEN    = tft.color565(92, 184, 112);
@@ -384,7 +384,7 @@ static void drawLaptop(uint32_t t) {
 
 static void drawConfetti(uint32_t t) {
   // Falls inside x 4..115, y 32..75: above the pet's head even when it hops
-  static const uint16_t* colors[] = {&C_ORANGE, &C_YELLOW, &C_GREEN, &C_BLUE, &C_PINK, &C_TEXT};
+  static const uint16_t* colors[] = {&C_KEYCAP, &C_YELLOW, &C_GREEN, &C_BLUE, &C_PINK, &C_TEXT};
   for (int i = 0; i < 18; i++) {
     uint32_t seed = i * 2654435761u;
     int x = 4 + seed % 108;
@@ -946,7 +946,9 @@ static void drawPair() {
   // Pet zone x 248..303, y 162..205 (hints start at y 212)
   uint32_t t;
   currentMood(ST_IDLE, t);
-  petDraw(248, 162, 4, petPose(ok ? MOOD_HAPPY : MOOD_IDLE, deckMillis()));
+  PetPose pose = petPose(ok ? MOOD_HAPPY : MOOD_IDLE, deckMillis());
+  pose.spark = SPARK_NONE;  // no room for steam under the text above
+  petDraw(248, 162, 4, pose);
 
   knobHint(12, 212, KNOB_PRESS, "back", C_MUTED);
   knobHint(84, 212, KNOB_HOLD, "new code", C_MUTED);
@@ -1053,7 +1055,7 @@ static void drawBoot(uint32_t t) {
 
   if (t >= BOOT_T_WORDMARK) {
     float f = (t - BOOT_T_WORDMARK) / (float)BOOT_FADE_MS;
-    text("Claude Deck", SCREEN_W / 2, BOOT_TITLE_Y, &fonts::DejaVu24, lerpColor(C_BG, C_TEXT, f), TC);
+    text("Playdeck AI", SCREEN_W / 2, BOOT_TITLE_Y, &fonts::DejaVu24, lerpColor(C_BG, C_TEXT, f), TC);
     text("by Toasty Gear", SCREEN_W / 2, BOOT_SUB_Y, &fonts::DejaVu12, lerpColor(C_BG, C_MUTED, f), TC);
   }
 }
@@ -1241,7 +1243,18 @@ void uiBegin() {
   gearSprite.fillScreen(0);
   gearSprite.drawBitmap(0, 0, GEAR_BITS, GEAR_W, GEAR_H, 1);
 
-  petInit(petFill, {C_ORANGE, C_ORANGE_D, C_ORANGE_H, C_SPARK, C_EYE, C_PINK});
+  PetColors melty;
+  melty.body   = tft.color565(240, 196, 124);
+  melty.crust  = tft.color565(150, 84, 34);
+  melty.shade  = tft.color565(108, 58, 22);
+  melty.spot   = tft.color565(214, 158, 88);
+  melty.butter = tft.color565(255, 226, 80);
+  melty.shine  = tft.color565(255, 246, 180);
+  melty.feet   = C_KEYCAP;
+  melty.spark  = C_FAINT;
+  melty.eye    = C_EYE;
+  melty.blush  = tft.color565(255, 140, 110);
+  petInit(petFill, melty);
 
   bootStart = deckMillis();
   renderAll();

@@ -16,7 +16,7 @@
 
 // Access point settings
 // The hotspot is "PlayDeck-XXXX" with a random WPA2 password, both made when it starts
-// and shown on the screen (same scheme as the Claude Deck firmware).
+// and shown on the screen (same scheme as the Playdeck AI firmware).
 #define AP_CHANNEL 1
 #define AP_HIDDEN false
 #define AP_MAX_CONNECTIONS 4
