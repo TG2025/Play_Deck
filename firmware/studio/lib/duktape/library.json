@@ -1,0 +1,7 @@
+{
+  "name": "duktape",
+  "version": "2.7.0",
+  "description": "Duktape JavaScript engine, vendored for Playdeck Studio. See README.md for the one local patch.",
+  "license": "MIT",
+  "build": { "srcFilter": "+<duktape.c>", "flags": "-w" }
+}

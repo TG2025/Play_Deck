@@ -1,12 +1,13 @@
 name: Release
 
-# Runs when a firmware tag is pushed: spotify-v1.2.3 or claude-deck-v1.2.3.
+# Runs when a firmware tag is pushed: spotify-v1.2.3, claude-deck-v1.2.3 or studio-v1.2.3.
 # Builds that firmware with the version compiled in and publishes a GitHub release.
 on:
   push:
     tags:
       - "spotify-v*"
       - "claude-deck-v*"
+      - "studio-v*"
 
 permissions:
   contents: write        # create the release

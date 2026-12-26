@@ -24,6 +24,8 @@ jobs:
             env: playdeck
           - name: claude-deck
             env: claude_deck
+          - name: studio
+            env: studio
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -76,3 +78,16 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Test   # on Windows: the hooks in both Git Bash and Windows PowerShell
         run: python -m unittest discover tests
+
+  studio:
+    name: Studio apps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Run every app on both engines
+        run: |
+          npm install --no-save --prefix studio acorn@8.15.0
+          node studio/test/run.js
