@@ -37,7 +37,7 @@ Both firmwares run on the same board. This page lists what they expect, so you c
 | Firmware | Buttons and knob | Display |
 |---|---|---|
 | Spotify | `firmware/spotify/src/hardware.h` | `firmware/spotify/src/LGFX_Config.hpp` |
-| Playdeck AI | `firmware/claude-deck/src/config.h` | `firmware/claude-deck/src/LGFX_Config.hpp` |
+| Playdeck AI | `firmware/playdeck-ai/src/config.h` | `firmware/playdeck-ai/src/LGFX_Config.hpp` |
 
 To use a different display or wiring, edit these files. `LGFX_Config.hpp` is a standard [LovyanGFX](https://github.com/lovyan03/LovyanGFX) configuration, so any panel that library supports can be swapped in.
 

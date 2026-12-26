@@ -9,7 +9,7 @@ Each firmware is its own [PlatformIO](https://platformio.org/) project. They sha
 | Firmware | Folder | Build environment |
 |---|---|---|
 | Music controller for Spotify | `firmware/spotify/` | `playdeck` |
-| Playdeck AI | `firmware/claude-deck/` | `claude_deck` (and `claude_deck_dev`) |
+| Playdeck AI | `firmware/playdeck-ai/` | `playdeck_ai` (and `playdeck_ai_dev`) |
 
 In VS Code, install the PlatformIO extension and open `Play_Deck.code-workspace`. From a terminal, in a firmware folder:
 
@@ -44,19 +44,19 @@ Both `platformio.ini` files use the `esp32-s3-devkitc-1` board definition with 8
 
 | To change | Edit |
 |---|---|
-| Pins for buttons and the knob | `firmware/spotify/src/hardware.h`, `firmware/claude-deck/src/config.h` |
+| Pins for buttons and the knob | `firmware/spotify/src/hardware.h`, `firmware/playdeck-ai/src/config.h` |
 | Display pins, panel driver, rotation | `src/LGFX_Config.hpp` in each firmware |
-| Which button does what on Playdeck AI | The `BTN_*` values in `firmware/claude-deck/src/config.h` |
+| Which button does what on Playdeck AI | The `BTN_*` values in `firmware/playdeck-ai/src/config.h` |
 | Screens of the music controller | `firmware/spotify/src/display_manager.cpp` |
 | Logo art, boot animation timing and layout, look of the setup web pages, the shared WiFi network (both firmwares) | `firmware/common/` |
-| What comes out of the toaster at boot | `drawBoot` in `firmware/spotify/src/loading_animation.cpp` (the CD) and `firmware/claude-deck/src/ui.cpp` (the pet) |
+| What comes out of the toaster at boot | `drawBoot` in `firmware/spotify/src/loading_animation.cpp` (the CD) and `firmware/playdeck-ai/src/ui.cpp` (the pet) |
 | Spotify calls and the setup web page | `firmware/spotify/src/spotify_api.cpp` |
-| Screens of Playdeck AI | `firmware/claude-deck/src/ui.cpp` |
-| The pet | `firmware/claude-deck/src/pet.cpp` |
-| The Bug Hop game | `firmware/claude-deck/src/game.cpp` |
-| What the computer sends to Playdeck AI | `plugin/scripts/playdeck.py` and `firmware/claude-deck/src/deck_server.cpp` |
+| Screens of Playdeck AI | `firmware/playdeck-ai/src/ui.cpp` |
+| The pet | `firmware/playdeck-ai/src/pet.cpp` |
+| The Bug Hop game | `firmware/playdeck-ai/src/game.cpp` |
+| What the computer sends to Playdeck AI | `plugin/scripts/playdeck.py` and `firmware/playdeck-ai/src/deck_server.cpp` |
 
-Architecture notes for each firmware are in [spotify.md](spotify.md#how-it-works) and [claude-deck.md](claude-deck.md#protocol).
+Architecture notes for each firmware are in [spotify.md](spotify.md#how-it-works) and [playdeck-ai.md](playdeck-ai.md#protocol).
 
 ## Working on Playdeck AI without hardware
 
@@ -69,7 +69,7 @@ python3 plugin/scripts/playdeck.py pair 127.0.0.1:8765 ABCD-EFGH-JKLM
 
 To try the plugin from your checkout in Claude Code, add the checkout as a marketplace: `/plugin marketplace add /path/to/Play_Deck`.
 
-The `claude_deck_dev` build environment adds debug commands that act on the deck, such as simulated button presses. Keep new debug-only features behind `#ifdef DECK_DEV` so they stay out of release builds.
+The `playdeck_ai_dev` build environment adds debug commands that act on the deck, such as simulated button presses. Keep new debug-only features behind `#ifdef DECK_DEV` so they stay out of release builds.
 
 ## Things to keep in mind
 
@@ -85,7 +85,7 @@ The two firmwares are versioned separately, following [semantic versioning](http
 | Firmware | Tag | Example |
 |---|---|---|
 | Music controller for Spotify | `spotify-v<version>` | `spotify-v1.0.0` |
-| Playdeck AI | `claude-deck-v<version>` | `claude-deck-v1.2.0` |
+| Playdeck AI | `playdeck-ai-v<version>` | `playdeck-ai-v1.2.0` |
 
 Pushing such a tag runs `.github/workflows/release.yml`. It builds that firmware with the version compiled in (printed on the serial port at boot), and publishes a GitHub release with the full flash image, its SHA-256 checksum, a build provenance attestation and generated release notes. A version with a suffix, such as `1.1.0-beta.1`, is published as a pre-release.
 
@@ -96,8 +96,8 @@ To make a release:
 3. Merge to `main`, then tag that commit and push the tag:
 
 ```
-git tag claude-deck-v1.2.0
-git push origin claude-deck-v1.2.0
+git tag playdeck-ai-v1.2.0
+git push origin playdeck-ai-v1.2.0
 ```
 
 The Claude Code plugin isn't part of the release files. Claude Code installs it straight from the `main` branch, so plugin changes reach users when they are merged and users update the plugin.
