@@ -1267,9 +1267,9 @@ void uiBegin() {
   gearSprite.fillScreen(0);
   gearSprite.drawBitmap(0, 0, GEAR_BITS, GEAR_W, GEAR_H, 1);
 
-  petInit(petFill, {tft.color565(246, 212, 146), tft.color565(138, 82, 38), tft.color565(98, 56, 24),
-                    tft.color565(228, 186, 116), tft.color565(255, 222, 89), C_ORANGE, C_FAINT, C_EYE,
-                    tft.color565(255, 140, 110)});
+  petInit(petFill, {tft.color565(240, 196, 124), tft.color565(150, 84, 34), tft.color565(108, 58, 22),
+                    tft.color565(214, 158, 88), tft.color565(255, 226, 80), tft.color565(255, 246, 180),
+                    C_ORANGE, C_FAINT, C_EYE, tft.color565(255, 140, 110)});
 
   bootStart = deckMillis();
   renderAll();

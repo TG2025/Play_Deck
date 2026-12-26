@@ -10,7 +10,7 @@ This firmware turns the PlayDeck into a companion for [Claude Code](https://clau
 - **Stop**: hold BACK to press Esc and interrupt Claude
 - **Bug Hop**: a little side-scroller to play while Claude works (the pet hops over bugs); Claude's status stays on screen
 - **Send to Claude**: pick a prompt with the knob ("Continue", "Run the tests and fix any failures", ...) and Claude gets it as your next message
-- **A pet**: Melty, a slice of toast with melting butter, hops out of the Toasty Gear toaster at boot and lives on the home screen. It thinks, types on a tiny laptop, waves when Claude needs you, celebrates finished turns, gets hearts when you approve quickly, and gets dizzy if you spin the knob fast. With no session running it sleeps in the toaster under a clock.
+- **A pet**: Melty, a slice of toast with a pat of melting butter, hops out of the Toasty Gear toaster at boot and lives on the home screen. It thinks, types on a tiny laptop, waves when Claude needs you, celebrates finished turns, gets hearts when you approve quickly, and gets dizzy if you spin the knob fast. With no session running it sleeps in the toaster under a clock.
 
 It runs over WiFi only. Nothing needs to be installed on the computer except a Claude Code plugin (a Python script with no dependencies).
 

@@ -1,4 +1,4 @@
-// Melty, the Playdeck pet: toast with melting butter and orange feet, on a 14 x 11 grid of
+// Melty, the Playdeck pet: a slice of toast with a pat of butter and orange feet, on a 14 x 11 grid of
 // square blocks (rows 0-9: slice, 10: feet). Every pose is the same slice with different
 // eyes, mouth, arms and feet. Drawing goes through a fill callback set by the UI.
 #pragma once
@@ -43,7 +43,7 @@ struct PetPose {
 typedef void (*PetFillFn)(int x, int y, int w, int h, uint16_t color);
 
 struct PetColors {
-  uint16_t body, crust, shade, light, butter, feet, spark, eye, blush;
+  uint16_t body, crust, shade, spot, butter, shine, feet, spark, eye, blush;
 };
 
 void petInit(PetFillFn fill, const PetColors& colors);

@@ -13,19 +13,19 @@ void petInit(PetFillFn fill, const PetColors& colors) {
 // ---------------------------------------------------------------------------
 struct Cell { int8_t c, r; };
 
-// Body rows 0-9: a slice of toast.
-// O = crumb, C = crust, D = crust in shade, H = crumb in shade, Y = butter
+// Body rows 0-9: a slice of toast, domed top and narrower body.
+// O = crumb, C = crust, D = crust in shade, H = toasted spot, Y = butter, W = shine on the butter
 static const int BODY_ROWS = 10, SPLIT = 7;  // rows above SPLIT move when it squashes
 static const char* const BODY[BODY_ROWS] = {
-  "....YYYYYY....",
-  "..CCYYYYYYCC..",
-  ".COOYYOYYOOOD.",
-  ".COOOYOOYOOOD.",
-  ".COOOOOOOOOOD.",
-  ".COOOOOOOOOOD.",
-  ".COOOOOOOOOOD.",
-  ".COOOOOOOOOOD.",
-  ".COOOOOOOOHHD.",
+  "...CCCCCCCC...",
+  ".CCOOYYYYOOCD.",
+  ".COOOYWYYOOOD.",
+  ".COOOYYYYOOOD.",
+  ".CCOOOYOOOODD.",
+  "..COOOOOOOOD..",
+  "..COOOOOOOOD..",
+  "..COOOOOOOHD..",
+  "..CHOOOOOOOD..",
   "..DDDDDDDDDD..",
 };
 
@@ -51,10 +51,10 @@ static const Shape MOUTH_SHAPES[] = {
   /* FLAT  */ {2, CELLS({6, 7}, {7, 7})},
 };
 static const Shape ARM_SHAPES[] = {
-  /* SIDE  */ {2, CELLS({0, 7}, {13, 7})},
-  /* UP    */ {4, CELLS({0, 5}, {0, 6}, {13, 5}, {13, 6})},
-  /* WAVE  */ {3, CELLS({0, 7}, {13, 5}, {13, 6})},
-  /* SHRUG */ {2, CELLS({0, 6}, {13, 6})},
+  /* SIDE  */ {2, CELLS({1, 7}, {12, 7})},
+  /* UP    */ {4, CELLS({1, 6}, {0, 5}, {12, 6}, {13, 5})},
+  /* WAVE  */ {3, CELLS({1, 7}, {12, 6}, {13, 5})},
+  /* SHRUG */ {2, CELLS({1, 6}, {12, 6})},
   /* NONE  */ {0, {}},
 };
 // Feet in the orange of the Playdeck's keys
@@ -104,8 +104,8 @@ void petDraw(int x, int y, int b, const PetPose& p, int clipBottom) {
     for (int c = 0; c < PET_COLS; c++) {
       char ch = BODY[r][c];
       if (ch == '.') continue;
-      uint16_t color = ch == 'D' ? col.shade : ch == 'H' ? col.light : ch == 'C' ? col.crust
-                     : ch == 'Y' ? col.butter : col.body;
+      uint16_t color = ch == 'D' ? col.shade : ch == 'H' ? col.spot : ch == 'C' ? col.crust
+                     : ch == 'Y' ? col.butter : ch == 'W' ? col.shine : col.body;
       block(c, r, r < SPLIT ? sq : 0, color);
       if (p.squash < 0 && r == SPLIT) block(c, r, sq, color);
     }
