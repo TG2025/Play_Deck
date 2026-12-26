@@ -35,6 +35,7 @@ import re
 import secrets
 import select
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -558,6 +559,46 @@ def event(base, state, text):
     send("/api/event", dict(base, st=state, txt=one_line(text, 118)))
 
 
+# When the user answers in the terminal or VS Code instead of on the deck, Claude Code leaves
+# the PermissionRequest hook running and tells nobody. So each waiting approval has a note
+# here, and the hooks that show it's settled take it off the deck (clear_approvals).
+def approval_key(data):
+    call_ = json.dumps([data.get("tool_name"), data.get("tool_input")], sort_keys=True)
+    return hashlib.sha256(call_.encode("utf-8", "replace")).hexdigest()
+
+
+def approval_prefix(sid):
+    return "approval-%s-" % re.sub(r"[^A-Za-z0-9_-]", "", sid)
+
+
+def clear_approvals(data, sid, name):
+    if name in ("PostToolUse", "PostToolUseFailure"):
+        settled = "call"  # that call ran, so it was allowed
+    elif name in ("PostToolBatch", "Stop", "StopFailure", "Interrupt"):
+        settled = "agent"  # nothing this agent asked for is open; a subagent's request may be
+    elif name == "SessionEnd":
+        settled = "session"
+    else:
+        return
+    try:
+        found = sorted(f for f in os.listdir(STATE_DIR) if f.startswith(approval_prefix(sid)) and f.endswith(".json"))
+    except OSError:
+        return
+    for f in found:
+        path = os.path.join(STATE_DIR, f)
+        note = read_json(path, None)
+        if not isinstance(note, dict):
+            continue  # just answered
+        if settled != "session" and note.get("agent") != (data.get("agent_id") or ""):
+            continue
+        if settled == "call" and note.get("key") != approval_key(data):
+            continue
+        remove(path)
+        send("/api/perm/cancel", {"id": note.get("id")})
+        if settled == "call":
+            return  # the same command can be waiting twice
+
+
 def handle_permission(data, base):
     """Blocking: ask the deck, wait for a button, print Claude Code's decision JSON."""
     tool = data.get("tool_name", "")
@@ -587,27 +628,18 @@ def handle_permission(data, base):
     if not pid:
         return  # deck busy
 
-    deadline = time.time() + timeout
+    note = os.path.join(STATE_DIR, "%s%d-%d.json" % (approval_prefix(base["sid"]), now_ms(), os.getpid()))
     decision = "pending"
-    failures = 0
-    while time.time() < deadline:
-        time.sleep(0.4)
-        try:
-            decision = call(cfg, "/api/perm/poll", {"id": pid}).get("decision", "gone")
-            failures = 0
-        except DeckError:
-            failures += 1
-            if failures >= 5:
-                return  # lost the device: fall back to the terminal
-            continue
-        if decision != "pending":
-            break
-    else:
-        try:
-            call(cfg, "/api/perm/cancel", {"id": pid})
-        except DeckError:
-            pass
-        return
+    try:
+        write_json(note, {"id": pid, "agent": data.get("agent_id") or "", "key": approval_key(data)})
+        decision = wait_for_decision(cfg, pid, timeout)
+    finally:  # also when Claude Code stops this hook (see main)
+        remove(note)
+        if decision == "pending":
+            try:
+                call(cfg, "/api/perm/cancel", {"id": pid})
+            except DeckError:
+                pass
 
     if decision == "allow":
         out = {"behavior": "allow"}
@@ -618,8 +650,27 @@ def handle_permission(data, base):
     elif decision == "deny":
         out = {"behavior": "deny", "message": "Denied on the PlayDeck."}
     else:
-        return  # defer / gone: let the terminal prompt appear
+        return  # no answer, "terminal", or already settled: Claude Code's own prompt decides
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": out}}))
+
+
+def wait_for_decision(cfg, pid, timeout):
+    """The deck's answer: "pending" if there was none in time, "gone" if the deck is."""
+    deadline = time.time() + timeout
+    failures = 0
+    while time.time() < deadline:
+        time.sleep(0.4)
+        try:
+            decision = call(cfg, "/api/perm/poll", {"id": pid}).get("decision", "gone")
+            failures = 0
+        except DeckError:
+            failures += 1
+            if failures >= 5:
+                return "gone"  # lost the device: fall back to the terminal
+            continue
+        if decision != "pending":
+            return decision
+    return "pending"
 
 
 def handle_hook(data):
@@ -630,6 +681,7 @@ def handle_hook(data):
     inp = data.get("tool_input") or {}
     cwd = data.get("cwd", "")
 
+    clear_approvals(data, base["sid"], name)
     if name == "PermissionRequest":
         handle_permission(data, base)
     elif name == "SessionStart":
@@ -770,11 +822,28 @@ def push_project_prompts(data, base):
             pass
 
 
+def one_off_run():
+    """True for `claude -p` and Agent SDK programs. They wait for background hooks before
+    they exit, so a waiter would keep them from ever finishing."""
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        return True
+    if sys.platform == "win32":
+        return False
+    # Started from inside another Claude session, it inherits that one's entrypoint
+    try:
+        parent = subprocess.run(["ps", "-o", "command=", "-p", str(os.getppid())], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=5).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    program, _, options = parent.partition(" -")
+    return "claude" in program and any(o in ("-p", "--print") for o in ("-" + options).split())
+
+
 def cmd_wait(_args):
     data = read_stdin_json()
     if data.get("stop_hook_active"):
         return  # Claude is continuing on its own; the next Stop starts a waiter
-    if not load_config():
+    if not load_config() or one_off_run():
         return
     base = base_fields(data)
     sid = base["sid"]
@@ -1454,6 +1523,9 @@ def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd in ("hook", "statusline"):
         data = read_stdin_json()
+        if data.get("hook_event_name") == "PermissionRequest":
+            # Claude Code stops this hook when it's interrupted: leave through the "finally" there
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
             (handle_hook if cmd == "hook" else handle_statusline)(data)
         except Exception as e:  # a broken helper must never break Claude Code
