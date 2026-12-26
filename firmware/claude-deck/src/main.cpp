@@ -1,13 +1,14 @@
 /*
- * Claude Deck — PlayDeck firmware that turns the device into a Claude Code companion.
+ * Playdeck AI — PlayDeck firmware that turns the device into a Claude Code companion.
  *
  * Shows what Claude Code is doing (state, current tool, task list, context and
  * plan usage) and lets you approve or deny permission requests with the buttons.
  * The computer side is the Claude Code plugin in the repo's plugin/ folder.
  *
- * Build with PlatformIO (see ../platformio.ini). Independent of the Spotify firmware:
- * it keeps its own WiFi credentials and pairing code in NVS. With no WiFi saved it
- * opens a setup hotspot (QR code on screen).
+ * Build with PlatformIO (see ../platformio.ini). Independent of the Spotify firmware,
+ * except that the two share the saved WiFi network (firmware/common/wifi_store.h). The
+ * pairing code is kept in NVS. With no WiFi saved it opens a setup hotspot (QR code on
+ * screen).
  */
 
 #include <Arduino.h>
@@ -17,6 +18,7 @@
 #include "deck_state.h"
 #include "deck_server.h"
 #include "keyboard.h"
+#include "usb_flash.h"
 #include "game.h"
 
 #ifndef FW_VERSION
@@ -30,7 +32,7 @@ void setup() {
   kbBegin();
   gameBegin();
   netBegin();
-  Serial.println("[deck] Claude Deck firmware " FW_VERSION);
+  Serial.println("[deck] Playdeck AI firmware " FW_VERSION);
   Serial.printf("[deck] pairing code %s, free heap %lu\n", pairingCode(), (unsigned long)ESP.getFreeHeap());
 }
 
@@ -61,6 +63,7 @@ static void serialPoll() {
 
 void loop() {
   serialPoll();
+  usbFlashLoop();
   netLoop();
   inputPoll();
   kbLoop();

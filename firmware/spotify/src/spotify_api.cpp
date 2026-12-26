@@ -8,6 +8,7 @@
 #include "spotify_api.h"
 #include "config_manager.h"
 #include "wifi_manager.h"
+#include "ui_style.h"  // setup page look (firmware/common/setup_page.h)
 #include "ap_server.h"
 #include <base64.h>
 #include <WiFiClientSecure.h>
@@ -687,13 +688,17 @@ static String htmlEscape(const String& in) {
   return out;
 }
 
-// Inline-styled boxes so they work on every page regardless of its CSS.
-static const char* kOkBoxStyle =
-    "text-align:left;background:#E8F5E9;border-left:4px solid #4CAF50;"
-    "padding:14px 16px;border-radius:6px;margin:0 0 20px 0;font-size:15px;color:#222;";
-static const char* kWarnBoxStyle =
-    "text-align:left;background:#FFF3E0;border-left:4px solid #FF5500;"
-    "padding:14px 16px;border-radius:6px;margin:0 0 20px 0;font-size:15px;color:#222;";
+// One page in the shared setup style (firmware/common/setup_page.h).
+static String setupPage(const String& body) {
+  String html = FPSTR(SETUP_PAGE_HEAD);
+  html += body;
+  html += FPSTR(SETUP_PAGE_TAIL);
+  return html;
+}
+
+static String messagePage(const char* title, const String& text) {
+  return setupPage("<h1>" + String(title) + "</h1><p>" + text + "</p>");
+}
 
 // "Connected as X" plus, if Spotify reported an account problem, what it
 // means and how to fix it. Empty when there is nothing to say.
@@ -703,12 +708,12 @@ static String accountStatusHtml() {
   SpotifyAccountIssue issue = spotifyAccountIssue();
 
   if (spotifyAuthenticated && name.length() > 0 && issue == ACCOUNT_OK) {
-    html += "<div style=\"" + String(kOkBoxStyle) + "\">Connected to Spotify as <strong>" +
+    html += "<div class=\"ok\">Connected to Spotify as <strong>" +
             htmlEscape(name) + "</strong>.</div>";
   }
 
   if (issue == ACCOUNT_PREMIUM_REQUIRED) {
-    html += "<div style=\"" + String(kWarnBoxStyle) + "\"><strong>Spotify Premium required.</strong> ";
+    html += "<div class=\"warn\"><strong>Spotify Premium required.</strong> ";
     if (name.length() > 0) {
       html += "The account <strong>" + htmlEscape(name) + "</strong> is not on Premium. ";
     } else {
@@ -718,7 +723,7 @@ static String accountStatusHtml() {
             "Log in again below and choose your Premium account. Spotify shows which "
             "account you're using before you accept.</div>";
   } else if (issue == ACCOUNT_NOT_ALLOWED) {
-    html += "<div style=\"" + String(kWarnBoxStyle) + "\"><strong>This Spotify account can't use your app.</strong> ";
+    html += "<div class=\"warn\"><strong>This Spotify account can't use your app.</strong> ";
     if (name.length() > 0) {
       html += "(" + htmlEscape(name) + ") ";
     }
@@ -728,7 +733,7 @@ static String accountStatusHtml() {
             "Developer Dashboard</a>, open your app, and add this account under "
             "<strong>User Management</strong>.</div>";
   } else if (issue == ACCOUNT_LOGIN_EXPIRED) {
-    html += "<div style=\"" + String(kWarnBoxStyle) + "\"><strong>Spotify login expired.</strong> "
+    html += "<div class=\"warn\"><strong>Spotify login expired.</strong> "
             "Spotify ends app logins after about 6 months, or when access is removed in your "
             "Spotify account settings. Log in again below to keep using the device.</div>";
   }
@@ -767,45 +772,13 @@ bool startTestServer() {
   // Test route
   authServer->on("/test", HTTP_GET, []() {
     Serial.println("Test route accessed!");
-    String html = "<html><head>"
-                  "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
-                  "<style>"
-                  "* { box-sizing: border-box; margin: 0; padding: 0; }"
-                  "body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; "
-                  "       color: #333; line-height: 1.6; padding: 20px; max-width: 800px; margin: 0 auto; background-color: #ffffff; }"
-                  "h1 { font-size: 28px; margin-bottom: 20px; font-weight: 600; color: #000000; }"
-                  "p { margin-bottom: 15px; color: #333333; }"
-                  "a { color: #FF5500; text-decoration: none; }"
-                  "a:hover { text-decoration: underline; }"
-                  ".card { background-color: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; "
-                  "       box-shadow: 0 2px 10px rgba(0,0,0,0.05); }"
-                  ".btn { display: inline-block; background-color: #FF5722; color: white; padding: 10px 15px; "
-                  "      border-radius: 4px; text-decoration: none; font-weight: 500; transition: all 0.3s ease; }"
-                  ".btn:hover { background-color: #E64A19; transform: translateY(-2px); box-shadow: 0 2px 5px rgba(0,0,0,0.2); }"
-                  ".info-row { display: flex; margin-bottom: 10px; }"
-                  ".info-label { font-weight: 500; min-width: 120px; }"
-                  ".success-badge { display: inline-block; background-color: #4CAF50; color: white; padding: 3px 8px; "
-                  "                 border-radius: 12px; font-size: 14px; margin-left: 10px; }"
-                  "@media (max-width: 600px) {"
-                  "  body { padding: 15px; }"
-                  "  h1 { font-size: 24px; }"
-                  "  .info-row { flex-direction: column; }"
-                  "  .info-label { margin-bottom: 5px; }"
-                  "}"
-                  "</style>"
-                  "</head><body>"
-                  "<div class='card'>"
-                  "<h1>Server Test <span class='success-badge'>Working</span></h1>"
-                  "<p>The test server is working correctly!</p>"
-                  
-                  "<div class='info-row'><span class='info-label'>WiFi Mode:</span> <span>" + getWiFiModeString() + "</span></div>"
-                  "<div class='info-row'><span class='info-label'>Station IP:</span> <span>" + getIPAddress() + "</span></div>"
-                  "<div class='info-row'><span class='info-label'>AP IP:</span> <span>" + getAPIPAddress() + "</span></div>"
-                  "<div class='info-row'><span class='info-label'>Uptime:</span> <span>" + String(millis() / 1000) + " seconds</span></div>"
-                  
-                  "<p style='margin-top: 20px;'><a href='/' class='btn'>Go to home page</a></p>"
-                  "</div>"
-                  "</body></html>";
+    String html = String(FPSTR(SETUP_PAGE_HEAD)) +
+                  "<h1>Server test</h1><p>The PlayDeck's web server is working.</p>"
+                  "<p>WiFi mode: <b>" + getWiFiModeString() + "</b><br>"
+                  "Address: <b>" + getIPAddress() + "</b><br>"
+                  "Uptime: <b>" + String(millis() / 1000) + " s</b></p>"
+                  "<a href='/' class='btn'>Go to the setup page</a>" +
+                  FPSTR(SETUP_PAGE_TAIL);
     authServer->sendHeader("Connection", "close");
     authServer->send(200, "text/html", html);
   });
@@ -818,7 +791,7 @@ bool startTestServer() {
     SpotifyConfig config;
     if (!loadConfig(config)) {
       authServer->sendHeader("Connection", "close");
-      authServer->send(500, "text/html", "<html><body><h1>Error</h1><p>Failed to load configuration.</p></body></html>");
+      authServer->send(500, "text/html", messagePage("Something went wrong", "The PlayDeck could not read its settings. Restart it and try again."));
       return;
     }
 
@@ -826,131 +799,21 @@ bool startTestServer() {
     if (config.spotifyClientId.length() == 0 || config.spotifyClientSecret.length() == 0) {
       // Show Spotify credentials input form
       Serial.println("Spotify credentials not configured, showing input form");
-      String credFormHtml = "<!DOCTYPE html>"
-                  "<html>"
-                  "<head>"
-                  "<title>Spotify Setup - Step 2</title>"
-                  "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                  "<style>"
-                  "body {"
-                  "  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;"
-                  "  margin: 0;"
-                  "  padding: 0;"
-                  "  background-color: #FFFFFF;"
-                  "  color: #000000;"
-                  "  line-height: 1.6;"
-                  "}"
-                  "h1 {"
-                  "  color: #000000;"
-                  "  text-align: center;"
-                  "  font-weight: 300;"
-                  "  margin-top: 40px;"
-                  "  margin-bottom: 10px;"
-                  "  font-size: 28px;"
-                  "}"
-                  ".subtitle {"
-                  "  text-align: center;"
-                  "  color: #666;"
-                  "  margin-bottom: 30px;"
-                  "  font-size: 16px;"
-                  "}"
-                  ".container {"
-                  "  max-width: 500px;"
-                  "  margin: 0 auto;"
-                  "  background-color: #F5F5F5;"
-                  "  padding: 30px;"
-                  "  border-radius: 12px;"
-                  "  box-shadow: 0 4px 20px rgba(0,0,0,0.1);"
-                  "}"
-                  "label {"
-                  "  display: block;"
-                  "  margin-top: 15px;"
-                  "  margin-bottom: 8px;"
-                  "  font-weight: 400;"
-                  "  color: #333333;"
-                  "  font-size: 14px;"
-                  "}"
-                  "input {"
-                  "  width: 100%;"
-                  "  padding: 12px;"
-                  "  margin-bottom: 20px;"
-                  "  border: 1px solid #CCCCCC;"
-                  "  border-radius: 6px;"
-                  "  background-color: #FFFFFF;"
-                  "  color: #000000;"
-                  "  box-sizing: border-box;"
-                  "  font-size: 16px;"
-                  "}"
-                  "input:focus {"
-                  "  outline: none;"
-                  "  border-color: #FF5500;"
-                  "  box-shadow: 0 0 0 2px rgba(255,85,0,0.2);"
-                  "}"
-                  "button {"
-                  "  background-color: #FF5500;"
-                  "  color: white;"
-                  "  border: none;"
-                  "  padding: 14px 20px;"
-                  "  border-radius: 6px;"
-                  "  cursor: pointer;"
-                  "  font-size: 16px;"
-                  "  width: 100%;"
-                  "  font-weight: 500;"
-                  "  transition: background-color 0.2s;"
-                  "  margin-top: 10px;"
-                  "}"
-                  "button:hover {"
-                  "  background-color: #FF7730;"
-                  "}"
-                  ".info {"
-                  "  background-color: #F0F0F0;"
-                  "  padding: 20px;"
-                  "  border-radius: 6px;"
-                  "  margin-top: 30px;"
-                  "  font-size: 14px;"
-                  "  border-left: 3px solid #FF5500;"
-                  "}"
-                  ".info a {"
-                  "  color: #FF5500;"
-                  "  text-decoration: none;"
-                  "  font-weight: 500;"
-                  "}"
-                  ".info a:hover {"
-                  "  text-decoration: underline;"
-                  "}"
-                  "ol {"
-                  "  padding-left: 20px;"
-                  "  margin: 10px 0;"
-                  "}"
-                  "li {"
-                  "  margin-bottom: 8px;"
-                  "  color: #444444;"
-                  "}"
-                  ".highlight {"
-                  "  font-family: monospace;"
-                  "  background: #FFFFFF;"
-                  "  padding: 2px 6px;"
-                  "  border-radius: 3px;"
-                  "  font-size: 13px;"
-                  "}"
-                  "</style>"
-                  "</head>"
-                  "<body>"
-                  "<div class=\"container\">"
-                  "<h1>Spotify Setup</h1>"
-                  "<p class=\"subtitle\">Step 2: Configure Spotify API</p>"
+      String credFormHtml = String(FPSTR(SETUP_PAGE_HEAD)) +
+                  "<h1>Spotify setup</h1>"
+                  "<p>Enter the details of your Spotify app. The steps to get them are below.</p>"
                   "<form method=\"post\" action=\"/save-spotify\">"
                   "<div>"
                   "<label for=\"clientId\">Spotify Client ID</label>"
-                  "<input type=\"text\" id=\"clientId\" name=\"clientId\" placeholder=\"Enter your Spotify Client ID\" required>"
+                  "<input type=\"text\" id=\"clientId\" name=\"clientId\" required>"
                   "</div>"
                   "<div>"
                   "<label for=\"clientSecret\">Spotify Client Secret</label>"
-                  "<input type=\"password\" id=\"clientSecret\" name=\"clientSecret\" placeholder=\"Enter your Spotify Client Secret\" required>"
+                  "<input type=\"password\" id=\"clientSecret\" name=\"clientSecret\" required>"
                   "</div>"
-                  "<button type=\"submit\">Continue to Authorization</button>"
+                  "<button type=\"submit\">Continue</button>"
                   "</form>"
-                  "<div class=\"info\">"
+                  "<div class=\"note\">"
                   "<p><strong>Before you start:</strong> you need <strong>Spotify Premium</strong>. "
                   "Spotify only lets apps control playback on Premium accounts, and the "
                   "Spotify app you create below must be owned by a Premium account.</p>"
@@ -962,9 +825,9 @@ bool startTestServer() {
                   "<li>Under <strong>Redirect URIs</strong>, paste this address exactly and click <strong>Add</strong>:"
                   "<div style=\"display:flex;gap:6px;margin:6px 0;\">"
                   "<input id=\"redir\" readonly value=\"https://" + getIPAddress() + "/callback\" "
-                  "style=\"margin:0;font-family:monospace;font-size:13px;padding:8px;\" onclick=\"this.select()\">"
+                  "style=\"margin:0;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:8px;\" onclick=\"this.select()\">"
                   "<button type=\"button\" onclick=\"copyRedir(this)\" "
-                  "style=\"width:auto;margin:0;padding:8px 12px;font-size:14px;\">Copy</button>"
+                  "class=\"alt\" style=\"width:auto;margin:0;padding:8px 12px;font-size:14px;\">Copy</button>"
                   "</div></li>"
                   "<li>Tick <strong>Web API</strong>, agree to the terms, and click <strong>Save</strong>.</li>"
                   "<li>Open the app's <strong>Settings</strong>, copy the <strong>Client ID</strong>, "
@@ -973,7 +836,7 @@ bool startTestServer() {
                   "<p><strong>Using a different Spotify account on this device?</strong> "
                   "Add it in the app under <strong>User Management</strong> (up to 5 accounts). "
                   "It also needs Premium.</p>"
-                  "<p style=\"color:#666;\">If your router gives this device a new IP address, "
+                  "<p>If your router gives this device a new IP address, "
                   "add the new redirect address in the Dashboard as well.</p>"
                   "</div>"
                   "<script>"
@@ -981,10 +844,8 @@ bool startTestServer() {
                   "var done=function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy';},1500);};"
                   "if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(i.value).then(done,function(){document.execCommand('copy');done();});}"
                   "else{document.execCommand('copy');done();}}"
-                  "</script>"
-                  "</div>"
-                  "</body>"
-                  "</html>";
+                  "</script>" +
+                  FPSTR(SETUP_PAGE_TAIL);
       authServer->sendHeader("Connection", "close");
       authServer->send(200, "text/html", credFormHtml);
       return;
@@ -1004,133 +865,27 @@ bool startTestServer() {
                            "&scope=user-modify-playback-state%20user-read-currently-playing%20user-read-playback-state%20user-library-modify%20user-library-read%20user-follow-modify%20user-follow-read%20playlist-modify-public%20playlist-read-private%20user-read-private"
                            "&show_dialog=true";
     
-    String html = "<!DOCTYPE html>"
-                  "<html>"
-                  "<head>"
-                  "<title>Spotify Authentication</title>"
-                  "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                  "<style>"
-                  "body {"
-                  "  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;"
-                  "  margin: 0;"
-                  "  padding: 0;"
-                  "  background-color: #FFFFFF;"
-                  "  color: #000000;"
-                  "  line-height: 1.6;"
-                  "}"
-                  "h1 {"
-                  "  color: #000000;"
-                  "  text-align: center;"
-                  "  font-weight: 300;"
-                  "  margin-top: 40px;"
-                  "  margin-bottom: 30px;"
-                  "  font-size: 28px;"
-                  "}"
-                  ".container {"
-                  "  max-width: 500px;"
-                  "  margin: 0 auto;"
-                  "  background-color: #F5F5F5;"
-                  "  padding: 30px;"
-                  "  border-radius: 12px;"
-                  "  box-shadow: 0 4px 20px rgba(0,0,0,0.1);"
-                  "  text-align: center;"
-                  "}"
-                  "p {"
-                  "  color: #333333;"
-                  "  margin-bottom: 25px;"
-                  "  font-size: 16px;"
-                  "}"
-                  ".auth-btn {"
-                  "  display: inline-block;"
-                  "  background-color: #FF5500;"
-                  "  color: white;"
-                  "  padding: 15px 30px;"
-                  "  text-decoration: none;"
-                  "  border-radius: 6px;"
-                  "  font-weight: 500;"
-                  "  font-size: 16px;"
-                  "  transition: background-color 0.2s;"
-                  "  margin-bottom: 25px;"
-                  "}"
-                  ".auth-btn:hover {"
-                  "  background-color: #FF7730;"
-                  "}"
-                  ".redirect-info {"
-                  "  font-size: 14px;"
-                  "  color: #777777;"
-                  "  margin-top: 30px;"
-                  "}"
-                  ".logo {"
-                  "  font-size: 40px;"
-                  "  margin-bottom: 20px;"
-                  "  color: #FF5500;"
-                  "}"
-                  ".permissions-info {"
-                  "  text-align: left;"
-                  "  background: #FFFFFF;"
-                  "  padding: 20px;"
-                  "  border-radius: 8px;"
-                  "  margin: 20px 0;"
-                  "  border-left: 4px solid #FF5500;"
-                  "}"
-                  ".permissions-info ul {"
-                  "  padding-left: 20px;"
-                  "  margin: 10px 0;"
-                  "  list-style-type: none;"
-                  "}"
-                  ".permissions-info li {"
-                  "  margin-bottom: 8px;"
-                  "  color: #444444;"
-                  "  padding-left: 20px;"
-                  "  position: relative;"
-                  "}"
-                  ".permissions-info li:before {"
-                  "  content: '- ';"
-                  "  position: absolute;"
-                  "  left: 0;"
-                  "  color: #FF5500;"
-                  "  font-weight: bold;"
-                  "}"
-                  ".logo {"
-                  "  width: 64px;"
-                  "  height: 64px;"
-                  "  margin: 0 auto 20px;"
-                  "  background-color: #FF5500;"
-                  "  border-radius: 50%;"
-                  "  display: flex;"
-                  "  align-items: center;"
-                  "  justify-content: center;"
-                  "  font-size: 32px;"
-                  "  color: white;"
-                  "}"
-                  "</style>"
-                  "</head>"
-                  "<body>"
-                  "<div class=\"container\">"
+    String html = String(FPSTR(SETUP_PAGE_HEAD)) +
                   "<h1>Connect to Spotify</h1>"
                   + accountStatusHtml() +
-                  "<p>Authorize your Play Deck to control your Spotify playback</p>"
-                  "<a href=\"" + spotifyAuthUrl + "\" class=\"auth-btn\">" +
-                  (spotifyAuthenticated ? "Log in with a different account" : "Authenticate with Spotify") +
+                  "<p>Let your PlayDeck control what's playing on your Spotify account.</p>"
+                  "<a href=\"" + spotifyAuthUrl + "\" class=\"btn\">" +
+                  (spotifyAuthenticated ? "Log in with a different account" : "Log in with Spotify") +
                   "</a>"
-                  "<p style=\"font-size:14px;color:#666;\">Log in with your <strong>Premium</strong> account: the one that "
+                  "<p style=\"margin-top:18px\">Log in with your <strong>Premium</strong> account: the one that "
                   "created your Spotify app, or one added under User Management. Spotify shows which "
                   "account you're using before you accept; use \"Not you?\" to switch.</p>"
-                  "<div class=\"permissions-info\">"
-                  "<p style=\"margin: 0 0 10px 0; font-weight: 500;\">This app will be able to:</p>"
+                  "<div class=\"note\">"
+                  "<p><b>The PlayDeck will be able to:</b></p>"
                   "<ul>"
                   "<li>View your currently playing track</li>"
                   "<li>Control playback (play, pause, skip)</li>"
                   "<li>Add/remove songs from your library</li>"
                   "</ul>"
                   "</div>"
-                  "<div class=\"redirect-info\">"
-                  "<p>After authorization, you'll be redirected back to this device</p>"
-                  "<p style=\"font-size: 12px; color: #999;\">Redirect URI: " + redirectUri + "</p>"
-                  "</div>"
-                  "</div>"
-                  "</body>"
-                  "</html>";
+                  "<p>Afterwards Spotify sends you back to this page.</p>"
+                  "<p style=\"font-size:12px\">Redirect URI: " + redirectUri + "</p>" +
+                  FPSTR(SETUP_PAGE_TAIL);
 
     authServer->sendHeader("Connection", "close");
     authServer->send(200, "text/html", html);
@@ -1145,7 +900,7 @@ bool startTestServer() {
     
     // Validate
     if (clientId.length() == 0 || clientSecret.length() == 0) {
-      String errorHtml = "<html><body><h1>Error</h1><p>Both Client ID and Client Secret are required. <a href='/'>Go back</a></p></body></html>";
+      String errorHtml = messagePage("Details missing", "Both the Client ID and the Client Secret are needed. <a href='/'>Go back</a>");
       authServer->sendHeader("Connection", "close");
       authServer->send(400, "text/html", errorHtml);
       return;
@@ -1155,7 +910,7 @@ bool startTestServer() {
     SpotifyConfig config;
     if (!loadConfig(config)) {
       authServer->sendHeader("Connection", "close");
-      authServer->send(500, "text/html", "<html><body><h1>Error</h1><p>Failed to load configuration.</p></body></html>");
+      authServer->send(500, "text/html", messagePage("Something went wrong", "The PlayDeck could not read its settings. Restart it and try again."));
       return;
     }
 
@@ -1167,35 +922,15 @@ bool startTestServer() {
     // Save updated config
     if (!saveConfig(config)) {
       authServer->sendHeader("Connection", "close");
-      authServer->send(500, "text/html", "<html><body><h1>Error</h1><p>Failed to save credentials. <a href='/'>Try again</a></p></body></html>");
+      authServer->send(500, "text/html", messagePage("Couldn't save", "The PlayDeck could not store the details. <a href='/'>Try again</a>"));
       return;
     }
     
     Serial.println("Spotify credentials saved successfully");
     
     // Redirect to root (which will now show OAuth button)
-    String html = "<!DOCTYPE html>"
-                  "<html>"
-                  "<head>"
-                  "<title>Credentials Saved</title>"
-                  "<meta http-equiv=\"refresh\" content=\"2;url=/\">"
-                  "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                  "<style>"
-                  "body {"
-                  "  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;"
-                  "  text-align: center;"
-                  "  margin-top: 50px;"
-                  "  color: #333;"
-                  "}"
-                  ".success-icon { font-size: 48px; color: #4CAF50; margin-bottom: 20px; }"
-                  "h1 { font-weight: 300; }"
-                  "</style>"
-                  "</head>"
-                  "<body>"
-                  "<h1>Credentials Saved!</h1>"
-                  "<p>Redirecting to authorization...</p>"
-                  "</body>"
-                  "</html>";
+    String html = setupPage("<meta http-equiv=\"refresh\" content=\"2;url=/\">"
+                            "<h1>Saved</h1><p>Taking you to the Spotify login...</p>");
 
     authServer->sendHeader("Connection", "close");
     authServer->send(200, "text/html", html);
@@ -1209,7 +944,7 @@ bool startTestServer() {
     if (authServer->arg("code") == "") {
       LOGW("auth", "callback without authorization code");
       authServer->sendHeader("Connection", "close");
-      authServer->send(400, "text/html", "<html><body><h1>Error</h1><p>No authorization code received. Please try again.</p><p><a href='/'>Go back to home</a></p></body></html>");
+      authServer->send(400, "text/html", messagePage("Something went wrong", "Spotify sent no authorization code. <a href='/'>Back to the setup page</a>"));
       return;
     }
     
@@ -1225,23 +960,20 @@ bool startTestServer() {
       // obvious right here, plus any problem Spotify already reported.
       bool problem = spotifyAccountIssue() != ACCOUNT_OK;
       String name = spotifyAccountName();
-      String html = "<html><head><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></head>"
-                    "<body style=\"font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;"
-                    "max-width:500px;margin:40px auto;padding:0 20px;line-height:1.5;\">";
+      String html = FPSTR(SETUP_PAGE_HEAD);
       if (!problem) {
-        html += "<h1>Success!</h1>";
+        html += "<h1>All set</h1>";
         if (name.length() > 0) {
           html += "<p>Logged in as <strong>" + htmlEscape(name) + "</strong>.</p>";
         } else {
           html += "<p>Spotify authorization successful!</p>";
         }
-        html += "<p>Your device is now fully configured and ready to use. "
-                "You can close this page and start using your Spotify Controller.</p>";
+        html += "<p>You can close this page and start using your PlayDeck.</p>";
       } else {
         html += "<h1>Almost there</h1>" + accountStatusHtml() +
                 "<p><a href=\"/\">Back to the setup page</a></p>";
       }
-      html += "</body></html>";
+      html += FPSTR(SETUP_PAGE_TAIL);
 
       authServer->sendHeader("Connection", "close");
       authServer->send(200, "text/html", html);
@@ -1252,45 +984,16 @@ bool startTestServer() {
     } else {
       LOGW("auth", "auth code exchange failed");
       authServer->sendHeader("Connection", "close");
-      authServer->send(500, "text/html", "<html><body><h1>Error</h1><p>Failed to complete Spotify authorization. Please try again.</p><p><a href='/'>Go back to home</a></p></body></html>");
+      authServer->send(500, "text/html", messagePage("Something went wrong", "The Spotify login could not be completed. <a href='/'>Back to the setup page</a>"));
     }
   });
   
   // Catch-all handler
   authServer->onNotFound([]() {
     Serial.println("Unknown route accessed: " + authServer->uri());
-    String html = "<html><head>"
-                  "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
-                  "<style>"
-                  "* { box-sizing: border-box; margin: 0; padding: 0; }"
-                  "body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; "
-                  "       color: #333; line-height: 1.6; padding: 20px; max-width: 800px; margin: 0 auto; background-color: #ffffff; }"
-                  "h1 { font-size: 28px; margin-bottom: 20px; font-weight: 600; color: #000000; }"
-                  "p { margin-bottom: 15px; color: #333333; }"
-                  "a { color: #FF5500; text-decoration: none; }"
-                  "a:hover { text-decoration: underline; }"
-                  ".card { background-color: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; "
-                  "       box-shadow: 0 2px 10px rgba(0,0,0,0.05); }"
-                  ".btn { display: inline-block; background-color: #FF5722; color: white; padding: 10px 15px; "
-                  "      border-radius: 4px; text-decoration: none; font-weight: 500; transition: all 0.3s ease; }"
-                  ".btn:hover { background-color: #E64A19; transform: translateY(-2px); box-shadow: 0 2px 5px rgba(0,0,0,0.2); }"
-                  ".not-found { text-align: center; padding: 30px 0; }"
-                  ".not-found-code { font-size: 72px; font-weight: 700; color: #ddd; margin-bottom: 10px; }"
-                  ".not-found-text { font-size: 20px; color: #666; margin-bottom: 30px; }"
-                  ".requested-path { font-family: monospace; background: #f5f5f5; padding: 8px 12px; "
-                  "                  border-radius: 4px; word-break: break-all; margin: 15px 0; }"
-                  "</style>"
-                  "</head><body>"
-                  "<div class='card'>"
-                  "<div class='not-found'>"
-                  "<div class='not-found-code'>404</div>"
-                  "<div class='not-found-text'>Page Not Found</div>"
-                  "</div>"
-                  "<p>The requested page was not found on this server.</p>"
-                  "<p>Requested path: <span class='requested-path'>" + authServer->uri() + "</span></p>"
-                  "<p><a href='/' class='btn'>Go to home page</a></p>"
-                  "</div>"
-                  "</body></html>";
+    String html = setupPage("<h1>Page not found</h1><p>There is nothing at <span class='mono'>" +
+                            htmlEscape(authServer->uri()) + "</span></p>"
+                            "<a href='/' class='btn'>Go to the setup page</a>");
     authServer->sendHeader("Connection", "close");
   authServer->send(404, "text/html", html);
   });

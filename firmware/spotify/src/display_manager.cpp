@@ -8,7 +8,7 @@
  */
 
 #include "display_manager.h"
-#include "assets.h"       // Contains logo and icon definitions
+#include "ui_style.h"     // colours shared with the setup screens
 #include "hardware.h"     // For DEBUG_MODE definition
 #include <LittleFS.h>
 
@@ -374,6 +374,15 @@ void showVolumeLevel(int volume) {
   // Volume bar removed
 }
 
+// Leave the display the way the playback screens expect it.
+static void restoreTextDefaults() {
+  tft.setFont(&fonts::Font0);
+  tft.setTextSize(1);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TEXT_COLOR);
+}
+
+// One centred status line on an otherwise empty screen (same font as the setup screens).
 void showConnectingStatus(const char* message) {
   // Handle state transition
   if (currentDisplayState != DISPLAY_CONNECTING) {
@@ -382,19 +391,16 @@ void showConnectingStatus(const char* message) {
       logoDrawn = false;
       tft.fillScreen(BACKGROUND_COLOR);
   }
-  
-  tft.setTextColor(TEXT_COLOR);
-  tft.setTextSize(2);
-  int messageY = DISPLAY_HEIGHT / 2; // Center message vertically
-  
-  int16_t w = tft.textWidth(message);
-  int16_t h = tft.fontHeight();
-  int16_t x_pos = (DISPLAY_WIDTH - w) / 2;
 
-  // Clear area for message before drawing
-  tft.fillRect(0, messageY - h, DISPLAY_WIDTH, h + 5, BACKGROUND_COLOR); 
-  tft.setCursor(x_pos, messageY);
-  tft.print(message);
+  tft.setFont(&fonts::DejaVu18);
+  tft.setTextSize(1);
+  int h = tft.fontHeight();
+  int y = (DISPLAY_HEIGHT - h) / 2;
+  tft.fillRect(0, y - 2, DISPLAY_WIDTH, h + 4, BACKGROUND_COLOR);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(C_TEXT);
+  tft.drawString(message, DISPLAY_WIDTH / 2, y);
+  restoreTextDefaults();
 }
 
 void showAccountProblem(const char* title, const char* details) {
@@ -405,15 +411,17 @@ void showAccountProblem(const char* title, const char* details) {
   logoDrawn = false;
   tft.fillScreen(BACKGROUND_COLOR);
 
-  tft.setTextDatum(TC_DATUM);
-  tft.setTextSize(2);
-  tft.setTextColor(0xFD20, BACKGROUND_COLOR); // amber
-  tft.drawString(title, DISPLAY_WIDTH / 2, 50);
-
-  // One line per '\n', size 1 (6x8 px: ~50 characters across)
+  // Same header as the setup screens: title top left, amber because it needs attention
   tft.setTextSize(1);
-  tft.setTextColor(TEXT_COLOR, BACKGROUND_COLOR);
-  int y = 90;
+  tft.setTextDatum(TL_DATUM);
+  tft.setFont(&fonts::DejaVu18);
+  tft.setTextColor(C_YELLOW);
+  tft.drawString(title, 12, 12);
+  tft.fillRect(12, 40, DISPLAY_WIDTH - 24, 1, C_PANEL);
+
+  // One line per '\n'. Lines too wide for the normal size drop to the small one.
+  tft.setTextColor(C_TEXT);
+  int y = 56;
   const char* p = details;
   char line[64];
   while (p && *p) {
@@ -422,11 +430,13 @@ void showAccountProblem(const char* title, const char* details) {
     if (len >= sizeof(line)) len = sizeof(line) - 1;
     memcpy(line, p, len);
     line[len] = '\0';
-    tft.drawString(line, DISPLAY_WIDTH / 2, y);
-    y += 14;
+    tft.setFont(&fonts::DejaVu12);
+    if (tft.textWidth(line) > DISPLAY_WIDTH - 24) tft.setFont(&fonts::DejaVu9);
+    tft.drawString(line, 12, y);
+    y += 18;
     p = nl ? nl + 1 : nullptr;
   }
-  tft.setTextDatum(TL_DATUM);
+  restoreTextDefaults();
 }
 
 void setDisplayState(DisplayState state) {

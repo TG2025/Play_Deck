@@ -13,54 +13,61 @@ void petInit(PetFillFn fill, const PetColors& colors) {
 // ---------------------------------------------------------------------------
 struct Cell { int8_t c, r; };
 
-// Body rows 3-9. O = body, D = shade, H = highlight
-static const char* const BODY[7] = {
-  "..HHOOOOOOOO..",
-  ".HOOOOOOOOOOD.",
-  ".OOOOOOOOOOOD.",
-  ".OOOOOOOOOOOD.",
-  ".OOOOOOOOOOOD.",
-  ".OOOOOOOOOOOD.",
-  ".DDDDDDDDDDDD.",
+// Body rows 0-9: a slice of toast, domed top and narrower body.
+// O = crumb, C = crust, D = crust in shade, H = toasted spot, Y = butter, W = shine on the butter
+static const int BODY_ROWS = 10, SPLIT = 7;  // rows above SPLIT move when it squashes
+static const char* const BODY[BODY_ROWS] = {
+  "...CCCCCCCC...",
+  ".CCOOYYYYOOCD.",
+  ".COOOYWYYOOOD.",
+  ".COOOYYYYOOOD.",
+  ".CCOOOYOOOODD.",
+  "..COOOOOOOOD..",
+  "..COOOOOOOOD..",
+  "..COOOOOOOHD..",
+  "..CHOOOOOOOD..",
+  "..DDDDDDDDDD..",
 };
 
 #define CELLS(...) {__VA_ARGS__}
 struct Shape { uint8_t n; Cell cells[16]; };
 
 static const Shape EYE_SHAPES[] = {
-  /* OPEN   */ {4, CELLS({4, 5}, {4, 6}, {9, 5}, {9, 6})},
-  /* CLOSED */ {4, CELLS({3, 6}, {4, 6}, {9, 6}, {10, 6})},
-  /* RIGHT  */ {4, CELLS({5, 5}, {5, 6}, {10, 5}, {10, 6})},
-  /* LEFT   */ {4, CELLS({3, 5}, {3, 6}, {8, 5}, {8, 6})},
-  /* UP     */ {4, CELLS({5, 4}, {5, 5}, {10, 4}, {10, 5})},
-  /* DOWN   */ {4, CELLS({4, 6}, {4, 7}, {9, 6}, {9, 7})},
-  /* HAPPY  */ {6, CELLS({3, 6}, {4, 5}, {5, 6}, {8, 6}, {9, 5}, {10, 6})},
-  /* WIDE   */ {8, CELLS({3, 5}, {4, 5}, {3, 6}, {4, 6}, {9, 5}, {10, 5}, {9, 6}, {10, 6})},
-  /* X (><) */ {6, CELLS({3, 4}, {4, 5}, {3, 6}, {10, 4}, {9, 5}, {10, 6})},
+  /* OPEN   */ {4, CELLS({4, 4}, {4, 5}, {9, 4}, {9, 5})},
+  /* CLOSED */ {4, CELLS({3, 5}, {4, 5}, {9, 5}, {10, 5})},
+  /* RIGHT  */ {4, CELLS({5, 4}, {5, 5}, {10, 4}, {10, 5})},
+  /* LEFT   */ {4, CELLS({3, 4}, {3, 5}, {8, 4}, {8, 5})},
+  /* UP     */ {4, CELLS({5, 2}, {5, 3}, {10, 2}, {10, 3})},
+  /* DOWN   */ {4, CELLS({4, 4}, {4, 5}, {9, 4}, {9, 5})},
+  /* HAPPY  */ {6, CELLS({3, 5}, {4, 4}, {5, 5}, {8, 5}, {9, 4}, {10, 5})},
+  /* WIDE   */ {8, CELLS({3, 3}, {4, 3}, {3, 4}, {4, 4}, {9, 3}, {10, 3}, {9, 4}, {10, 4})},
+  /* X (><) */ {6, CELLS({3, 3}, {4, 4}, {3, 5}, {10, 3}, {9, 4}, {10, 5})},
 };
 static const Shape MOUTH_SHAPES[] = {
   /* NONE  */ {0, {}},
   /* SMILE */ {4, CELLS({5, 7}, {6, 8}, {7, 8}, {8, 7})},
-  /* O     */ {2, CELLS({6, 8}, {7, 8})},
+  /* O     */ {4, CELLS({6, 6}, {7, 6}, {6, 7}, {7, 7})},
   /* FROWN */ {4, CELLS({5, 8}, {6, 7}, {7, 7}, {8, 8})},
-  /* FLAT  */ {2, CELLS({6, 8}, {7, 8})},
+  /* FLAT  */ {2, CELLS({6, 7}, {7, 7})},
 };
 static const Shape ARM_SHAPES[] = {
-  /* SIDE  */ {2, CELLS({0, 7}, {13, 7})},
-  /* UP    */ {4, CELLS({0, 4}, {0, 5}, {13, 4}, {13, 5})},
-  /* WAVE  */ {3, CELLS({0, 7}, {13, 4}, {13, 5})},
-  /* SHRUG */ {2, CELLS({0, 6}, {13, 6})},
+  /* SIDE  */ {2, CELLS({1, 7}, {12, 7})},
+  /* UP    */ {4, CELLS({1, 6}, {0, 5}, {12, 6}, {13, 5})},
+  /* WAVE  */ {3, CELLS({1, 7}, {12, 6}, {13, 5})},
+  /* SHRUG */ {2, CELLS({1, 6}, {12, 6})},
   /* NONE  */ {0, {}},
 };
+// Feet in the orange of the Playdeck's keys
 static const Shape LEG_SHAPES[] = {
-  /* STAND */ {4, CELLS({2, 10}, {4, 10}, {9, 10}, {11, 10})},
-  /* STEP  */ {4, CELLS({2, 10}, {9, 10}, {4, 9}, {11, 9})},
-  /* TUCK  */ {2, CELLS({3, 10}, {10, 10})},
+  /* STAND */ {4, CELLS({3, 10}, {4, 10}, {9, 10}, {10, 10})},
+  /* STEP  */ {4, CELLS({2, 10}, {3, 10}, {10, 10}, {11, 10})},
+  /* TUCK  */ {2, CELLS({4, 10}, {9, 10})},
   /* NONE  */ {0, {}},
 };
+// Steam: warm from the toaster. Drawn above the head, so only where there is room.
 static const Shape SPARK_SHAPES[] = {
-  /* PLUS  */ {8, CELLS({6, 0}, {7, 0}, {5, 1}, {6, 1}, {7, 1}, {8, 1}, {6, 2}, {7, 2})},
-  /* SMALL */ {4, CELLS({6, 1}, {7, 1}, {6, 2}, {7, 2})},
+  /* PLUS  */ {6, CELLS({4, -2}, {5, -3}, {4, -4}, {8, -2}, {9, -3}, {8, -4})},
+  /* SMALL */ {6, CELLS({5, -2}, {4, -3}, {5, -4}, {9, -2}, {8, -3}, {9, -4})},
   /* NONE  */ {0, {}},
 };
 
@@ -83,7 +90,7 @@ static void block(int c, int r, int dy, uint16_t color) {
 static void shape(const Shape& s, int squashPx, uint16_t color) {
   for (int i = 0; i < s.n; i++) {
     const Cell& k = s.cells[i];
-    block(k.c, k.r, k.r <= 6 ? squashPx : 0, color);
+    block(k.c, k.r, k.r < SPLIT ? squashPx : 0, color);
   }
 }
 
@@ -93,24 +100,24 @@ void petDraw(int x, int y, int b, const PetPose& p, int clipBottom) {
   // Squash moves everything above row 7 down (flatten); stretch moves it up and
   // repeats row 7 to fill the gap.
   int sq = p.squash * b;
-  for (int r = 0; r < 7; r++) {
+  for (int r = 0; r < BODY_ROWS; r++) {
     for (int c = 0; c < PET_COLS; c++) {
       char ch = BODY[r][c];
       if (ch == '.') continue;
-      uint16_t color = ch == 'D' ? col.shade : ch == 'H' ? col.light : col.body;
-      int row = r + 3;
-      block(c, row, row <= 6 ? sq : 0, color);
-      if (p.squash < 0 && row == 7) block(c, 7, sq, color);
+      uint16_t color = ch == 'D' ? col.shade : ch == 'H' ? col.spot : ch == 'C' ? col.crust
+                     : ch == 'Y' ? col.butter : ch == 'W' ? col.shine : col.body;
+      block(c, r, r < SPLIT ? sq : 0, color);
+      if (p.squash < 0 && r == SPLIT) block(c, r, sq, color);
     }
   }
-  shape(ARM_SHAPES[p.arms], sq, col.body);
-  shape(LEG_SHAPES[p.legs], 0, col.shade);
+  shape(ARM_SHAPES[p.arms], sq, col.crust);
+  shape(LEG_SHAPES[p.legs], 0, col.feet);
   shape(SPARK_SHAPES[p.spark], sq, col.spark);
   shape(EYE_SHAPES[p.eyes], sq, col.eye);
   shape(MOUTH_SHAPES[p.mouth], sq, col.eye);
   if (p.blush) {
-    block(2, 7, 0, col.blush);
-    block(11, 7, 0, col.blush);
+    block(3, 6, sq, col.blush);
+    block(10, 6, sq, col.blush);
   }
 }
 
@@ -146,12 +153,11 @@ PetPose petPose(PetMood mood, uint32_t t) {
         p.dy = hopPx(hop - 4000, 360, 10);
         p.legs = LEGS_TUCK;
       }
-      p.spark = t % 2400 < 200 ? SPARK_SMALL : SPARK_PLUS;
+      if (t % 8000 < 2000) p.spark = (t / 500) % 2 ? SPARK_SMALL : SPARK_PLUS;
       break;
     }
     case MOOD_THINKING:
       p.eyes = blinking(t, 4100) ? EYES_CLOSED : EYES_UP;
-      p.spark = (t / 400) % 2 ? SPARK_SMALL : SPARK_PLUS;
       break;
     case MOOD_WORKING:
       p.eyes = blinking(t, 4300) ? EYES_CLOSED : EYES_DOWN;
@@ -179,7 +185,6 @@ PetPose petPose(PetMood mood, uint32_t t) {
       p.eyes = EYES_CLOSED;
       p.mouth = MOUTH_FROWN;
       p.arms = ARMS_NONE;
-      p.spark = SPARK_SMALL;
       break;
     case MOOD_HEART:
       p.eyes = EYES_HAPPY;
