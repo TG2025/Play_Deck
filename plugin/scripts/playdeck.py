@@ -822,11 +822,28 @@ def push_project_prompts(data, base):
             pass
 
 
+def one_off_run():
+    """True for `claude -p` and Agent SDK programs. They wait for background hooks before
+    they exit, so a waiter would keep them from ever finishing."""
+    if os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk"):
+        return True
+    if sys.platform == "win32":
+        return False
+    # Started from inside another Claude session, it inherits that one's entrypoint
+    try:
+        parent = subprocess.run(["ps", "-o", "command=", "-p", str(os.getppid())], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=5).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError):
+        return False
+    program, _, options = parent.partition(" -")
+    return "claude" in program and any(o in ("-p", "--print") for o in ("-" + options).split())
+
+
 def cmd_wait(_args):
     data = read_stdin_json()
     if data.get("stop_hook_active"):
         return  # Claude is continuing on its own; the next Stop starts a waiter
-    if not load_config():
+    if not load_config() or one_off_run():
         return
     base = base_fields(data)
     sid = base["sid"]

@@ -124,7 +124,6 @@ The buttons have no labels, so the screen shows a small 2x2 pictogram with the b
 | | Knob hold 3 s, twice | Make a new pairing code (un-pairs every computer). The first hold only warns; hold again within 5 s |
 | Pairing screen | SKIP | WiFi setup |
 | Hello from `/playdeck:ping` | Any input | Dismiss |
-| | SKIP | WiFi setup |
 | Connecting | Hold 3 s | WiFi setup |
 | WiFi setup | Press | Retry the saved network |
 
@@ -137,8 +136,9 @@ Claude Code runs a `PermissionRequest` hook only when it would otherwise ask you
 - **Allow / Deny** → returned to Claude Code as the decision.
 - **Allow for session** → allowed, plus the rule Claude Code suggested for "don't ask again" (for example `Bash(npm test:*)`), saved for this session only, never to your settings files. The deck offers it only when Claude Code has a suggestion.
 - **Terminal**, no answer within 60 s, device switched off, or queue full → the helper returns nothing and Claude Code shows its normal prompt.
+- **Answered in Claude Code instead** → the request leaves the deck by itself: at once if you denied it or pressed Esc, and when the command finishes if you allowed it (Claude Code doesn't tell plugins any sooner). Until then, the buttons do nothing for that request.
 
-While the deck is waiting, the terminal prompt doesn't appear yet. If you're at the keyboard, press **Terminal** or lower the wait by setting `"permission_timeout": 20` in `~/.claude/playdeck/config.json`.
+In VS Code, Claude Code's own prompt appears at the same time, and the first answer counts. In the terminal, its prompt may not appear while the deck is waiting. If you're at the keyboard, press **Terminal** or lower the wait by setting `"permission_timeout": 20` in `~/.claude/playdeck/config.json`.
 
 Questions (`AskUserQuestion`) and plan approval (`ExitPlanMode`) always stay in the terminal; the deck just shows "needs you".
 
@@ -174,7 +174,7 @@ Press PLAY on the home screen, choose a prompt with the knob and press it. The p
 - **Claude is busy**: the command waits on the deck and is delivered when the turn ends.
 - **Changed your mind**: open the Send screen again and choose "Cancel the queued command".
 
-How it works: on `SessionStart` and `Stop`, the plugin starts `playdeck.py wait` as an [`asyncRewake`](https://code.claude.com/docs/en/hooks) hook. It runs in the background, asks the deck for a command every second (every 3 s after 10 minutes idle), and when it gets one it exits with code 2, which wakes Claude with the command. While Claude is busy with something you typed, it takes no commands and only tells the deck every 5 s that the computer is still there; the next `Stop` starts a new one. If the deck restarts, it adds the session again. It ends when Claude Code does, and gives up after 23 hours idle. Each request is one small signed HTTP call on your LAN.
+How it works: on `SessionStart` and `Stop`, the plugin starts `playdeck.py wait` as an [`asyncRewake`](https://code.claude.com/docs/en/hooks) hook. It runs in the background, asks the deck for a command every second (every 3 s after 10 minutes idle), and when it gets one it exits with code 2, which wakes Claude with the command. While Claude is busy with something you typed, it takes no commands and only tells the deck every 5 s that the computer is still there; the next `Stop` starts a new one. If the deck restarts, it adds the session again. It ends when Claude Code does, and gives up after 23 hours idle. It doesn't run for `claude -p` or Agent SDK programs, which would wait for it instead of exiting. Each request is one small signed HTTP call on your LAN.
 
 To use your own prompts (up to 8, 63 characters each), add them to `~/.claude/playdeck/config.json`; they're sent to the deck when a session starts:
 
@@ -244,7 +244,7 @@ Every request also carries `ts` (epoch ms) and `tz` (local UTC offset in seconds
 
 ## Status
 
-- The helper is tested against `tools/mock_device.py` by `python3 -m unittest discover tests`: setup, pairing, a deck that moved, a rejected code, and the real hook commands in each shell. CI is set up to run it on macOS, Linux and Windows, there both in Git Bash and in PowerShell.
+- The helper is tested against `tools/mock_device.py` by `python3 -m unittest discover tests`: setup, pairing, a deck that moved, a rejected code, approvals answered elsewhere, and the real hook commands in each shell. CI is set up to run it on macOS, Linux and Windows, there both in Git Bash and in PowerShell.
 - On Windows, reading the pairing code over USB hasn't been tried with a real deck yet. If it fails, setup asks for the code.
 - The firmware runs on the PlayDeck: approvals, the boot animation, every pet mood and every screen have been checked on the device with `tools/screenshot.py`.
 - The field names for `rate_limits` and `context_window` in the status line were read from Claude Code 2.1.339. If a gauge stays at `--`, check `debug-statusline.json` with debug enabled.

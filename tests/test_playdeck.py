@@ -259,6 +259,24 @@ class Waiting(Case):
             self.assertLess(time.time(), end, "timed out")
             time.sleep(0.05)
 
+    def test_one_off_runs_get_no_waiter(self):
+        """`claude -p` would never exit: it waits for its background hooks."""
+        self.pd.pair_with(self.host, CODE)
+        ps = mock.patch.object(self.pd.subprocess, "run")
+        for entrypoint, parent, expected in (
+                ("sdk-cli", "", True), ("sdk-ts", "", True), ("cli", "claude --model haiku", False),
+                ("claude-vscode", "/x y/claude --output-format stream-json --permission-prompt-tool=stdio", False),
+                ("claude-vscode", "/x y/claude --model haiku -p Hello", sys.platform != "win32"),
+                ("cli", "claude --print Hello", sys.platform != "win32"), ("cli", "/bin/sh -c mkdir -p x", False)):
+            with self.subTest(entrypoint=entrypoint, parent=parent), ps as run, \
+                    mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": entrypoint}):
+                run.return_value.stdout = parent.encode()
+                self.assertEqual(self.pd.one_off_run(), expected)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": "sdk-cli"}), \
+                mock.patch.object(self.pd, "read_stdin_json", return_value={"session_id": "s9", "cwd": "/x"}):
+            self.pd.cmd_wait([])  # returns at once
+        self.assertFalse(os.path.exists(self.pd.waiter_path("s9")))
+
     def test_a_restarted_deck_gets_its_session_back(self):
         self.start("s4")
         self.until(lambda: "s4" in mock_device.sessions)
