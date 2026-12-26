@@ -23,7 +23,7 @@ First public release.
 First public release.
 
 - Live Claude Code status, task progress, context and plan usage
-- Approve or deny permission requests with the buttons
+- Approve or deny permission requests with the buttons. Requests answered in Claude Code instead leave the deck by themselves
 - Hold to talk, stop, and sending prompts from the deck
 - Melty, the toast pet, and the Bug Hop game
 - Flashing over USB without the BOOT button

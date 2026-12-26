@@ -9,6 +9,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -49,6 +50,7 @@ class Case(unittest.TestCase):
         self.pd = load("playdeck", "plugin", "scripts", "playdeck.py")
         mock_device.log_lines.clear()
         mock_device.sessions.clear()
+        mock_device.permissions.clear()
         handler = type("Handler", (mock_device.Handler,), {"code": CODE})
         self.port = self.serve(handler)
         self.host = "127.0.0.1:%d" % self.port
@@ -276,6 +278,76 @@ class Waiting(Case):
         self.assertEqual(mock_device.pending_cmds.pop("s5"), "Later")
 
 
+class Approvals(Case):
+    """Approvals answered in the terminal or VS Code must not stay on the deck."""
+
+    def setUp(self):
+        super().setUp()
+        self.pd.pair_with(self.host, CODE)
+        self.printed = []
+        self.pd.print = self.printed.append
+
+    def hook(self, name, command="make", **more):
+        self.pd.handle_hook(dict({"hook_event_name": name, "session_id": "s6", "tool_name": "Bash",
+                                  "tool_input": {"command": command}}, **more))
+
+    def ask(self, command="make", **more):
+        """Claude Code asks for permission; returns the deck's id for it and the waiting hook."""
+        before = set(mock_device.permissions)
+        t = threading.Thread(target=self.hook, args=("PermissionRequest", command), kwargs=more, daemon=True)
+        t.start()
+        notes = len(before)
+        self.until(lambda: len(self.notes()) > notes)
+        return (set(mock_device.permissions) - before).pop(), t
+
+    def notes(self):
+        return [f for f in os.listdir(self.state) if f.startswith("approval-") and f.endswith(".json")]
+
+    def until(self, condition):
+        end = time.time() + 6
+        while not condition():
+            self.assertLess(time.time(), end, "timed out")
+            time.sleep(0.02)
+
+    def finish(self, *threads):
+        for t in threads:
+            t.join(5)
+            self.assertFalse(t.is_alive())
+
+    def test_answered_on_the_deck(self):
+        pid, t = self.ask()
+        mock_device.decide(pid, "allow")
+        self.finish(t)
+        self.assertEqual(json.loads(self.printed[0])["hookSpecificOutput"]["decision"], {"behavior": "allow"})
+        self.assertEqual(self.notes(), [])
+        self.assertNotIn("/api/perm/cancel", self.paths())
+
+    def test_a_command_that_ran_was_allowed_elsewhere(self):
+        first, t1 = self.ask("make")
+        other, t2 = self.ask("make install")
+        same, t3 = self.ask("make")
+        self.hook("PostToolUse", "ls")
+        self.assertEqual(set(mock_device.permissions), {first, other, same})
+        self.hook("PostToolUse", "make")
+        self.assertEqual(set(mock_device.permissions), {other, same})
+        self.hook("PostToolUseFailure", "make")
+        self.assertEqual(set(mock_device.permissions), {other})
+        self.hook("Stop")
+        self.finish(t1, t2, t3)
+        self.assertEqual((self.printed, mock_device.permissions, self.notes()), ([], {}, []))
+
+    def test_a_denied_command_goes_but_a_subagents_request_stays(self):
+        _, t1 = self.ask()
+        agents, t2 = self.ask(agent_id="a1")
+        self.hook("PostToolBatch", session_id="s7")
+        self.assertEqual(len(mock_device.permissions), 2)
+        self.hook("PostToolBatch")
+        self.assertEqual(set(mock_device.permissions), {agents})
+        self.hook("SessionEnd")
+        self.finish(t1, t2)
+        self.assertEqual((self.printed, mock_device.permissions, self.notes()), ([], {}, []))
+
+
 class Settings(Case):
     def write(self, text):
         os.makedirs(os.path.dirname(self.pd.SETTINGS_PATH), exist_ok=True)
@@ -346,6 +418,25 @@ class RealCommands(Case):
                                 {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "Café"})
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
                 self.assertEqual(mock_device.log_lines[-1]["req"]["txt"], "Cafe")
+
+    @unittest.skipIf(sys.platform == "win32", "Windows ends the hook without asking it to stop")
+    def test_an_interrupted_approval_leaves_the_deck(self):
+        self.pd.pair_with(self.host, CODE)
+        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=PLUGIN)
+        p = subprocess.Popen(["sh", "-c", self.hook_commands("PermissionRequest")[0]], env=env,
+                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(p.kill)
+        p.stdin.write(json.dumps({"hook_event_name": "PermissionRequest", "session_id": "s8", "tool_name": "Bash",
+                                  "tool_input": {"command": "make"}}).encode())
+        p.stdin.close()
+        p.stdin = None
+        end = time.time() + 20
+        while "/api/perm/poll" not in self.paths():
+            self.assertLess(time.time(), end, "timed out")
+            time.sleep(0.05)
+        p.send_signal(signal.SIGTERM)
+        self.assertEqual(p.communicate(timeout=10), (b"", b""))
+        self.assertEqual((p.returncode, mock_device.permissions), (0, {}))
 
     def test_a_deck_prompt_wakes_claude(self):
         self.pd.pair_with(self.host, CODE)
