@@ -5,7 +5,7 @@
 (function (root) {
   // Runs inside the worker, before anything else: no network, no storage, no way to build new code from text.
   function worker() {
-    /* global PlaydeckRuntime */
+    /* global PlaydeckRuntime, PlaydeckCheck */
     var send = self.postMessage.bind(self), make = Function, deck = null, keysAllowed = true;
     self.PLAYDECK_FUNCTION = make;
     ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'importScripts', 'indexedDB', 'caches', 'Worker', 'SharedWorker', 'BroadcastChannel', 'MessageChannel', 'FileReader', 'Request', 'navigator', 'postMessage', 'WebAssembly', 'eval'].forEach(function (k) {
@@ -24,7 +24,8 @@
     self.onmessage = function (ev) {
       var d = ev.data;
       try {
-        if (d.type === 'load') {
+        if (d.type === 'check') send({ type: 'checked', result: PlaydeckCheck.run(d.code) });
+        else if (d.type === 'load') {
           keysAllowed = d.keysAllowed !== false;
           var next = PlaydeckRuntime.create({
             keysAllowed: keysAllowed,
@@ -50,6 +51,17 @@
     this.url = URL.createObjectURL(new Blob(options.sources.concat(['(' + worker + ')();']), { type: 'text/javascript' }));
     this.paint(new Uint8Array(320 * 240));
   }
+  // Plays an app with every key before anyone sees it. sources: acorn, fonts.js, runtime.js and workflow/check.js.
+  PlaydeckPlayer.check = function (sources, code) {
+    return new Promise(function (done) {
+      var url = URL.createObjectURL(new Blob(sources.concat(['(' + worker + ')();']), { type: 'text/javascript' })), w = new Worker(url);
+      var end = function (r) { clearTimeout(timer); w.terminate(); URL.revokeObjectURL(url); done(r); };
+      var timer = setTimeout(function () { end({ ok: false, message: 'the app never finishes a step: look for a loop that does not end' }); }, 15000);
+      w.onmessage = function (e) { end(e.data.type === 'checked' ? e.data.result : { ok: false, message: e.data.message }); };
+      w.onerror = function (e) { e.preventDefault(); end({ ok: false, message: e.message }); };
+      w.postMessage({ type: 'check', code: code });
+    });
+  };
   PlaydeckPlayer.prototype = {
     load: function (code, saved, keysAllowed) {
       var me = this;

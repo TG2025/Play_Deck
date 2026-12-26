@@ -1,0 +1,7 @@
+DUK_USE_EXEC_TIMEOUT_CHECK:
+  verbatim: "/* Playdeck Studio: stop an app function that runs too long (see studio_engine.cpp) */\n#if defined(__cplusplus)\nextern \"C\"\n#else\nextern\n#endif\nint studioTimeoutCheck(void* udata);\n#define DUK_USE_EXEC_TIMEOUT_CHECK(udata) studioTimeoutCheck(udata)"
+DUK_USE_INTERRUPT_COUNTER: true
+DUK_USE_ROM_STRINGS: true
+DUK_USE_ROM_OBJECTS: true
+DUK_USE_ROM_GLOBAL_INHERIT: true
+DUK_USE_HSTRING_ARRIDX: false
