@@ -22,7 +22,7 @@ First public release.
 
 First public release.
 
-- Live Claude Code status, task progress, context and plan usage
+- Live Claude Code status, task progress, context and plan usage, in the terminal and in VS Code
 - Approve or deny permission requests with the buttons. Requests answered in Claude Code instead leave the deck by themselves
 - Hold to talk, stop, and sending prompts from the deck
 - Melty, the toast pet, and the Bug Hop game

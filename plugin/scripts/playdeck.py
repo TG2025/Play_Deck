@@ -855,6 +855,8 @@ def cmd_wait(_args):
     start = time.time()
     parent = os.getppid()
     pinged = 0
+    has_statusline = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "cli") == "cli"
+    limits_sent = 0
 
     while time.time() - start < WAIT_MAX_S:
         idle_s = time.time() - start
@@ -871,7 +873,11 @@ def cmd_wait(_args):
         if not cfg:
             return
         try:  # no device_down() check: the waiter is in the background, it can afford to retry
-            if mtime(turn_path(sid)) > start:  # the user typed in the terminal
+            busy = mtime(turn_path(sid)) > start  # the user typed in the terminal
+            if not has_statusline and time.time() - limits_sent > (LIMITS_BUSY_S if busy else LIMITS_IDLE_S):
+                limits_sent = time.time()
+                push_limits(base)
+            if busy:
                 if time.time() - pinged >= BUSY_PING_S:
                     call(cfg, "/api/ping", {"sid": sid})
                     pinged = time.time()
@@ -879,6 +885,7 @@ def cmd_wait(_args):
             r = call(cfg, "/api/cmd/take", {"sid": sid})
             if r.get("known") is False:  # the deck restarted
                 call(cfg, "/api/event", dict(base, ts=now_ms(), st="idle", txt="Session open"))
+                limits_sent = 0
             cmd = r.get("cmd")
         except DeckError as e:
             time.sleep(30 if isinstance(e, CodeRejected) else 5)
@@ -960,6 +967,8 @@ def learn_context_window(data, pct):
 def push_context(data, base):
     if base.get("ui") == "cli":
         return  # the status line does it
+    if data.get("agent_id"):
+        return  # a subagent has a context of its own
     marker = os.path.join(STATE_DIR, "ctx-%s" % re.sub(r"[^A-Za-z0-9_-]", "", base["sid"]))
     if time.time() - mtime(marker) < CTX_EVERY_S:
         return
@@ -967,7 +976,9 @@ def push_context(data, base):
     model_id, tokens = last_usage(data.get("transcript_path"))
     if not tokens:
         return
-    window = (load_config() or {}).get("context_window") or read_json(WINDOWS_PATH, {}).get(model_id)
+    window = ((load_config() or {}).get("context_window")
+              or (data.get("context_window") or {}).get("context_window_size")  # Claude Code 2.1.345 and newer
+              or read_json(WINDOWS_PATH, {}).get(model_id))
     payload = dict(base)
     if window:
         payload["ctx"] = min(100, int(round(tokens * 100.0 / window)))
@@ -1013,6 +1024,52 @@ def limit_fields(rl, key):
         u = float(v["utilization"])
         pct = u * 100 if u <= 1 else u
     return pct_of(pct), seconds_until(v.get("resets_at"))
+
+
+# VS Code and the desktop app don't run status lines, so there the waiter asks Claude Code
+# itself: `claude -p /usage` uses no model turn and refreshes the plan limits that Claude
+# Code keeps in .claude.json.
+LIMITS_BUSY_S = 300
+LIMITS_IDLE_S = 1800
+
+
+def cached_limits():
+    """(age in seconds, {"five_hour": {...}, "seven_day": {...}}) as Claude Code last saw them."""
+    folder = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~")
+    data = read_json(os.path.join(folder, ".claude.json"), {})
+    cached = (data.get("cachedUsageUtilization") if isinstance(data, dict) else None) or {}
+    try:
+        return time.time() - cached["fetchedAtMs"] / 1000.0, cached["utilization"]
+    except (KeyError, TypeError):
+        return None, {}
+
+
+def push_limits(base):
+    age, _ = cached_limits()
+    if age is None or age > 60:
+        claude = os.environ.get("CLAUDE_CODE_EXECPATH") or shutil.which("claude")
+        if not claude:
+            return
+        try:
+            subprocess.run([claude, "-p", "/usage", "--output-format", "json", "--no-session-persistence",
+                            "--strict-mcp-config", "--settings", '{"disableAllHooks":true}'],
+                           cwd=STATE_DIR, timeout=30, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            return
+    age, limits = cached_limits()
+    if age is None or age > LIMITS_IDLE_S or not isinstance(limits, dict):
+        return  # an API key, for example, has no plan limits
+    payload = dict(base, ts=now_ms())
+    for window, key in (("five_hour", "h5"), ("seven_day", "d7")):
+        v = limits.get(window)
+        if isinstance(v, dict) and pct_of(v.get("utilization")) is not None:
+            payload[key] = pct_of(v["utilization"])  # already 0-100 here
+            left = seconds_until(v.get("resets_at"))
+            if left is not None:
+                payload[key + "r"] = left
+    if "h5" in payload or "d7" in payload:
+        send("/api/status", payload)
 
 
 def handle_statusline(data):
