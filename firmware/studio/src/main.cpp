@@ -19,6 +19,7 @@
 #include "input.h"
 #include "net_time.h"
 #include "studio_engine.h"
+#include "usb_flash.h"
 #include "usb_keys.h"
 
 #ifndef FW_VERSION
@@ -299,6 +300,7 @@ void setup() {
 
 void loop() {
   static uint32_t last = 0;
+  usbFlashLoop();
   serialPoll();
   timeLoop();
   inputPoll();

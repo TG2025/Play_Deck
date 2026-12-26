@@ -30,3 +30,12 @@ First public release.
 - WiFi network shared with the music controller firmware
 - Claude Code plugin for macOS, Linux and Windows. `/playdeck:setup` connects the deck in one step, without typing a code when it's plugged in by USB
 - The computer finds the deck again when its address changes, and Claude says so when the pairing code no longer matches
+
+## Playdeck Studio
+
+### 0.1.0 (unreleased)
+
+- Runs small JavaScript apps, installed over USB from a web page
+- A menu for up to 12 apps, which keep what they remember
+- Keyboard shortcuts and media keys, with permission
+- The same engine for the browser, with a test that compares both

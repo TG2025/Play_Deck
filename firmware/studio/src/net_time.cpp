@@ -1,6 +1,7 @@
 #include "net_time.h"
 
 #include <Preferences.h>
+#include <wifi_store.h>
 #include <WiFi.h>
 #include <esp_sntp.h>
 #include <sys/time.h>
@@ -16,10 +17,9 @@ static uint32_t since = 0, wait = 0;
 void timeBegin() {
   Preferences p;
   p.begin("studio", true);
-  ssid = p.getString("ssid", "");
-  password = p.getString("pass", "");
   offset = p.getInt("offset", 0);
   p.end();
+  sharedWifiLoad(ssid, password);  // the network Playdeck Music and Playdeck AI use too
   since = millis();
   wait = 1500;  // let the app start first
 }
@@ -67,11 +67,7 @@ void timeSaveWifi(const String& s, const String& pw) {
   if (asking) done(0);
   ssid = s;
   password = pw;
-  Preferences p;
-  p.begin("studio", false);
-  p.putString("ssid", ssid);
-  p.putString("pass", password);
-  p.end();
+  sharedWifiSave(ssid, password);
   since = millis();
   wait = 0;
 }

@@ -19,12 +19,13 @@ PlayDecks are sold at **[toastygear.com](https://www.toastygear.com/)**. Toasty 
 
 ## Firmware
 
-There are two firmwares. They run on the same hardware and you switch between them by flashing.
+There are three firmwares. They run on the same hardware and you switch between them by flashing.
 
 | Firmware | What it does | Guide |
 |---|---|---|
 | **Music controller for Spotify** | Play, pause, skip, like and set the volume from your desk, with album art and track info on screen. Talks to the Spotify Web API over WiFi. | [docs/spotify.md](docs/spotify.md) |
 | **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code): live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/claude-deck.md](docs/claude-deck.md) |
+| **Playdeck Studio** (new, not released yet) | Runs small apps you make by describing them: timers, clocks, games, counters and buttons for shortcuts. | [docs/studio.md](docs/studio.md) |
 
 ## Get started
 
