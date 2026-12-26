@@ -69,8 +69,10 @@ Text sizes are 9, 12, 18, 24, 40, 56 and 72. Roughly this many characters fit ac
 ## What makes a good app
 
 - It does the one thing the person asked for, well. Something useful or fun shows the moment it opens; no title screens.
-- Readable from a chair: the main thing at size 40 or larger, nothing below 12, white or a strong color on black, 10 pixels of space at the edges.
-- When keys do different things, show it on the screen in the same two by two order as the keys.
+- Readable from a chair: the main thing at size 40 or larger, everything else at 18 or 24. Use 12 only for a detail nobody has to read, never for labels of keys. White or a strong color on black, 10 pixels of space at the edges.
+- Fill the screen. No empty middle and no list of tiny instructions; leave out what the person can discover by pressing.
+- When keys do different things and nothing is running yet, show four big tiles in the same two by two order as the keys, for example `screen.box(10, 10, 145, 105, color, 14)` at x 10 and 165, y 10 and 125, with the label at size 24 in the middle and a detail at 18 below it. The tiles replace key numbers. Dark text on bright tiles, white on dark ones.
+- While something runs, show only that: one big number or picture, one short line, and a bar or ring if there is progress. Hide the tiles.
 - Say in a few words on the screen how to start, if it isn't obvious.
 - Whatever the person sets is still there next time.
 - Movement is multiplied by `ms`, so it is smooth at any speed.
