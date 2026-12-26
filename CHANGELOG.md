@@ -28,4 +28,5 @@ First public release.
 - Melty, the toast pet, and the Bug Hop game
 - Flashing over USB without the BOOT button
 - WiFi network shared with the music controller firmware
-- Claude Code plugin with `/playdeck:setup` and `/playdeck:pair`
+- Claude Code plugin for macOS, Linux and Windows. `/playdeck:setup` connects the deck in one step, without typing a code when it's plugged in by USB
+- The computer finds the deck again when its address changes, and Claude says so when the pairing code no longer matches

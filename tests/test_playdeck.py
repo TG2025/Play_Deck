@@ -1,0 +1,305 @@
+"""Tests for the Claude Code plugin's helper, against tools/mock_device.py's simulator.
+
+    python3 -m unittest discover tests      (from the repo root; macOS, Linux, Windows)
+"""
+
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGIN = os.path.join(ROOT, "plugin")
+CODE, OTHER_CODE = "ABCDEFGHJKLM", "MMMMNNNNPPPP"
+
+
+def load(name, *path):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, *path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+mock_device = load("mock_device", "tools", "mock_device.py")
+mock_device.out = lambda msg: None
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="play deck ")  # a space, as in many Windows user names
+        self.addCleanup(shutil.rmtree, self.home, True)
+        self.state = os.path.join(self.home, ".claude", "playdeck")
+        env = {"HOME": self.home, "USERPROFILE": self.home, "PLAYDECK_HOME": self.state,
+               "CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude")}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.pd = load("playdeck", "plugin", "scripts", "playdeck.py")
+        mock_device.log_lines.clear()
+        handler = type("Handler", (mock_device.Handler,), {"code": CODE})
+        self.port = self.serve(handler)
+        self.host = "127.0.0.1:%d" % self.port
+
+    def serve(self, handler, ip="127.0.0.1", port=0):
+        srv = ThreadingHTTPServer((ip, port), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv.server_address[1]
+
+    def run_cmd(self, fn, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            fn(*args)
+        return out.getvalue()
+
+    def paths(self):
+        return [r["path"] for r in mock_device.log_lines]
+
+
+class Pairing(Case):
+    def test_keeps_the_users_settings(self):
+        self.pd.save_config({"code": OTHER_CODE, "ip": "192.0.2.1", "deck_prompts": ["Zrób to"],
+                             "voice_keys": {"cli": "hold space"}, "permission_timeout": 20})
+        self.pd.pair_with(self.host, "abcd-efgh-jklm")
+        cfg = self.pd.load_config()
+        self.assertEqual((cfg["code"], cfg["port"], cfg["permission_timeout"]), (CODE, self.port, 20))
+        self.assertEqual(cfg["deck_prompts"], ["Zrób to"])
+        self.assertIn("voice_keys", cfg)
+
+    def test_an_address_is_saved_with_the_name(self):
+        with mock.patch.object(self.pd, "call", return_value={"ok": True}):
+            cfg = self.pd.pair_with("192.0.2.7", CODE)
+        self.assertEqual((cfg["host"], cfg["ip"]), ("playdeck.local", "192.0.2.7"))
+
+    def test_wrong_code_is_not_saved(self):
+        with self.assertRaises(self.pd.CodeRejected):
+            self.pd.pair_with(self.host, OTHER_CODE)
+        self.assertIsNone(self.pd.load_config())
+
+
+class Reconnecting(Case):
+    def paired(self, **extra):
+        self.pd.save_config(dict({"host": "deck.test", "ip": "127.0.0.1", "port": self.port, "code": CODE}, **extra))
+
+    def closed_port_config(self):
+        """The deck's old address is dead; its name leads to the new one."""
+        self.paired(ip="127.0.0.9")
+        real = self.pd.http.client.HTTPConnection
+
+        def connect(ip, *args, **kw):
+            if ip == "127.0.0.9":
+                raise OSError("Host is down")
+            return real(ip, *args, **kw)
+        for p in (mock.patch.object(self.pd.http.client, "HTTPConnection", connect),):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_finds_a_deck_that_moved(self):
+        self.closed_port_config()
+        with mock.patch.object(self.pd, "resolve", return_value="127.0.0.1"):
+            self.assertEqual(self.pd.send("/api/event", {"sid": "a", "st": "idle"}), {"ok": True})
+        self.assertEqual(self.pd.load_config()["ip"], "127.0.0.1")
+
+    def test_hooks_search_only_now_and_then(self):
+        self.closed_port_config()
+        with mock.patch.object(self.pd, "resolve", return_value=None) as resolve:
+            for _ in range(3):
+                with self.assertRaises(self.pd.DeckError):
+                    self.pd.call(self.pd.load_config(), "/api/ping", {})
+            self.assertEqual(resolve.call_count, 1)
+
+    def test_a_new_address_does_not_undo_a_new_pairing(self):
+        self.paired()
+        stale = self.pd.load_config()
+        self.paired(code=OTHER_CODE)
+        self.pd.remember_ip(stale, "192.0.2.5")
+        self.assertEqual(self.pd.load_config()["code"], OTHER_CODE)
+        self.assertEqual(self.pd.load_config()["ip"], "127.0.0.1")
+
+    def test_rejected_code_is_reported_once_per_session(self):
+        self.paired(code=OTHER_CODE)
+
+        def prompt(sid):
+            return self.run_cmd(self.pd.handle_hook, {"hook_event_name": "UserPromptSubmit",
+                                                      "session_id": sid, "prompt": "hi"})
+        first = json.loads(prompt("session1"))
+        self.assertIn("/playdeck:setup", first["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(prompt("session1"), "")
+        self.assertNotEqual(prompt("session2"), "")
+        self.pd.pair_with(self.host, CODE)
+        self.assertEqual(prompt("session3"), "")
+
+    def test_another_device_at_the_old_address_is_not_a_rejected_code(self):
+        class Router(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_error(401)
+            do_POST = do_GET
+
+            def log_message(self, *args):
+                pass
+        self.paired(port=self.serve(Router))
+        with mock.patch.object(self.pd, "resolve", return_value=None):
+            self.assertIsNone(self.pd.send("/api/event", {"sid": "a"}))
+        self.assertFalse(os.path.exists(self.pd.PROBLEM_PATH))
+
+
+class Discovery(Case):
+    def test_reads_an_mdns_reply(self):
+        reply = bytes.fromhex("00008400000100010000000008706c61796465636b056c6f63616c0000018001"
+                              "c00c00010001000000780004c0a800b8")  # captured from a deck
+        self.assertEqual(self.pd.parse_mdns(reply, "playdeck.local"), "192.168.0.184")
+        self.assertIsNone(self.pd.parse_mdns(reply, "printer.local"))
+        for cut in range(len(reply)):
+            self.assertIsNone(self.pd.parse_mdns(reply[:cut], "playdeck.local"))
+
+    def test_lookup_gives_up_in_time(self):
+        start = time.time()
+        self.assertIsNone(self.pd.mdns_lookup("no-such-deck.local", 0.6))
+        self.assertLess(time.time() - start, 3)
+
+    def test_listing_usb_ports_works_here(self):
+        self.assertIsInstance(self.pd.usb_ports(), list)
+
+
+class Setup(Case):
+    def setUp(self):
+        super().setUp()
+        sleep = mock.patch.object(self.pd.time, "sleep")
+        sleep.start()
+        self.addCleanup(sleep.stop)
+
+    def usb(self, *answer):
+        return mock.patch.object(self.pd, "usb_pairing", return_value=answer)
+
+    def test_over_usb_needs_no_code(self):
+        with self.usb(self.host, "ABCD-EFGH-JKLM", ""):
+            out = self.run_cmd(self.pd.cmd_setup, [])
+        self.assertIn("READY", out)
+        self.assertNotIn("ABCD", out)  # the code is the key: keep it out of the conversation
+        with open(self.pd.SETTINGS_PATH, encoding="utf-8") as f:
+            self.assertIn("statusline", json.load(f)["statusLine"]["command"])
+        self.assertIn("Already paired", self.run_cmd(self.pd.cmd_setup, []))
+
+    def test_asks_for_the_code_without_usb(self):
+        out = io.StringIO()
+        with self.usb("", None, ""), mock.patch.object(self.pd, "find_deck", return_value="192.0.2.1"), \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as e:
+            self.pd.cmd_setup([])
+        self.assertEqual(e.exception.code, 3)
+        self.assertIn("NEEDS CODE", out.getvalue())
+        self.assertIn("READY", self.run_cmd(self.pd.cmd_setup, [self.host, CODE]))
+
+    def test_plugged_in_but_not_on_wifi(self):
+        with self.usb("", CODE, ""), self.assertRaises(SystemExit) as e:
+            self.pd.cmd_setup([])
+        self.assertIn("not on WiFi", str(e.exception.code))
+
+
+class Settings(Case):
+    def write(self, text):
+        os.makedirs(os.path.dirname(self.pd.SETTINGS_PATH), exist_ok=True)
+        with open(self.pd.SETTINGS_PATH, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_other_settings_survive(self):
+        self.write('{"greeting": "cześć", "hooks": {}}')
+        self.assertTrue(self.pd.install_statusline()[0])
+        with open(self.pd.SETTINGS_PATH, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("cześć", text)
+        self.assertIn("hooks", json.loads(text))
+
+    def test_broken_settings_and_other_status_lines_are_left_alone(self):
+        for text in ('{"a": 1,', '{"statusLine": {"command": "mine"}}'):
+            self.write(text)
+            self.assertFalse(self.pd.install_statusline()[0])
+            with open(self.pd.SETTINGS_PATH, encoding="utf-8") as f:
+                self.assertEqual(f.read(), text)
+
+    def test_the_copy_follows_the_plugin(self):
+        self.pd.refresh_copy()
+        self.assertFalse(os.path.exists(os.path.join(self.state, "playdeck.py")))  # not installed: no copy
+        self.pd.refresh_copy(create=True)
+        copy = os.path.join(self.state, "playdeck.py")
+        with open(copy, "w") as f:
+            f.write("old")
+        self.pd.refresh_copy()
+        with open(copy, encoding="utf-8") as f:
+            self.assertIn("PlayDeck helper", f.read())
+
+
+class RealCommands(Case):
+    """What Claude Code runs, through every shell this computer has."""
+
+    def shells(self):
+        found = []
+        if sys.platform == "win32":
+            bash = os.environ.get("GIT_BASH", r"C:\Program Files\Git\bin\bash.exe")
+            if os.path.exists(bash):
+                found.append([bash, "-c"])
+        else:
+            found.append(["sh", "-c"])
+        if shutil.which("powershell"):
+            found.append(["powershell", "-NoProfile", "-Command"])
+        return found
+
+    def run_in(self, shell, command, data):
+        env = dict(os.environ, CLAUDE_PLUGIN_ROOT=PLUGIN)
+        return subprocess.run(shell + [command.replace("${CLAUDE_PLUGIN_ROOT}", PLUGIN)], env=env, timeout=60,
+                              input=json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def hook_commands(self, event):
+        with open(os.path.join(PLUGIN, "hooks", "hooks.json"), encoding="utf-8") as f:
+            return [h["command"] for g in json.load(f)["hooks"][event] for h in g["hooks"]]
+
+    def test_hooks_reach_the_deck(self):
+        self.pd.pair_with(self.host, CODE)
+        self.assertTrue(self.shells())
+        if sys.platform == "win32" and os.environ.get("CI"):
+            self.assertEqual(len(self.shells()), 2)  # Git Bash and PowerShell
+        for shell in self.shells():
+            with self.subTest(shell=shell[0]):
+                mock_device.log_lines.clear()
+                r = self.run_in(shell, self.hook_commands("UserPromptSubmit")[0],
+                                {"hook_event_name": "UserPromptSubmit", "session_id": "s1", "prompt": "Café"})
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
+                self.assertEqual(mock_device.log_lines[-1]["req"]["txt"], "Cafe")
+
+    def test_a_deck_prompt_wakes_claude(self):
+        self.pd.pair_with(self.host, CODE)
+        for shell in self.shells():
+            with self.subTest(shell=shell[0]):
+                mock_device.pending_cmds["s2"] = "Run the tests"
+                r = self.run_in(shell, self.hook_commands("Stop")[1], {"session_id": "s2"})
+                self.assertEqual(r.returncode, 2)
+                self.assertIn(b"Run the tests", r.stderr)
+
+    def test_status_line(self):
+        self.pd.pair_with(self.host, CODE)
+        self.assertTrue(self.pd.install_statusline()[0])
+        if sys.platform == "win32":
+            with open(os.path.join(self.state, "python"), "w", encoding="utf-8") as f:
+                f.write(sys.executable.replace("\\", "/") + "\n")
+        for shell in self.shells():
+            with self.subTest(shell=shell[0]):
+                r = self.run_in(shell, self.pd.statusline_command(),
+                                {"session_id": "s3", "model": {"display_name": "Opus"}})
+                self.assertEqual(r.stdout.decode().strip(), "Opus | deck")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,30 +1,30 @@
 ---
-description: Set up a PlayDeck with Claude Code - find it, pair, and show what it can do
-allowed-tools: Bash(python3:*), Bash(python:*)
+description: Set up a PlayDeck with Claude Code, or reconnect one that stopped working
+argument-hint: "[<pairing-code>]"
+allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" *), PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/run.ps1" *)
 ---
 
-Walk the user through setting up their PlayDeck. Keep each message short, do one step at a time, and wait for the user where a step needs them. The helper is `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/playdeck.py"` (below: `playdeck.py`).
+Connect the user's PlayDeck. Setup is one command that finds the deck, pairs, adds the status line and says hello on its screen. Keep messages short and don't explain what the user doesn't need.
 
-1. **Python.** Run `python3 --version`. The plugin needs Python 3.9 or newer. If it's missing, tell the user how to get it and stop:
-   - macOS: run `xcode-select --install` (or install from python.org)
-   - Windows: install Python 3 from python.org or `winget install Python.Python.3.12`; the plugin's hooks call `python3`, so this setup isn't supported on Windows yet. Say so plainly.
-   - Linux: the distribution's `python3` package
+Run it with the Bash tool:
+`sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" setup $ARGUMENTS`
+or, if you only have PowerShell:
+`powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/run.ps1" setup $ARGUMENTS`
 
-2. **The deck on WiFi.** Ask whether the PlayDeck is switched on and connected to WiFi. On first start it shows a QR code for its setup hotspot: scan it with a phone and choose the WiFi network (the same one as this computer). The deck then shows its pairing screen. Wait for the user to confirm.
+Then act on its output:
 
-3. **Find it.** Run `playdeck.py find`. If it finds nothing, ask the user for the IP address shown on the deck's pairing screen (hold the knob for 3 seconds to open it).
+- **`READY`**: go to "When it's ready".
+- **`NEEDS CODE`**: ask the user for the 12-character code on the deck's pairing screen (hold the knob for 3 seconds to open it), then run setup again with `<code>`. Mention that plugging the deck into this computer with a USB cable also works, without a code.
+- **`NEEDS ADDRESS AND CODE`**: pass on the hints it printed. If the deck is on and on the same WiFi, ask for the IP address and code on its pairing screen and run setup again with `<ip> <code>`.
+- **Not on WiFi yet**: the deck shows a QR code. The user scans it with a phone and chooses the WiFi network this computer uses. Run setup again when they say it's done.
+- **Python not found** (exit code 127): the plugin needs Python 3.9 or newer. macOS: `xcode-select --install`. Windows: `winget install Python.Python.3.13`. Linux: the distribution's `python3` package. Offer to run it, then run setup again.
+- **Anything else**: tell the user what it said.
 
-4. **Pair.** Ask for the 12-character pairing code on the deck's pairing screen, then run `playdeck.py pair <code>`, or `playdeck.py pair <ip> <code>` if step 3 needed the IP. If the code is rejected, ask the user to check it on the screen.
+When it's ready, tell the user in a few lines:
 
-5. **Status line (terminal users).** Ask whether they use Claude Code in a terminal. If yes, run `playdeck.py install-statusline`; it adds context and plan limits to the deck. If they only use the VS Code extension, skip it: the plugin reads context from the session instead.
+- The deck now shows this session. In other Claude Code sessions that were already open, run `/reload-plugins` or start a new one.
+- Approvals appear on the deck; the screen shows which button to press. PLAY sends Claude a prompt, SKIP starts the Bug Hop game.
+- Talking (hold LIKE) and stopping Claude (hold BACK) need the USB cable, because the deck acts as a keyboard for those. Talking also needs Claude Code's voice dictation turned on once with `/voice`.
+- If setup left an existing status line alone, say that plan usage limits won't show on the deck, and what to change if they want them.
 
-6. **Demo.** Run `playdeck.py test`. It shows a few states on the deck and then an approval request: ask the user to press the button the screen marks as Allow (top left).
-
-7. **What's next.** Tell the user, briefly:
-   - Start a new Claude Code session: the plugin's hooks only load when a session starts.
-   - Approvals appear on the deck; the screen always shows which button to press.
-   - PLAY on the home screen sends a prompt to Claude; hold BACK to stop Claude; SKIP starts the Bug Hop game.
-   - Hold LIKE to talk: plug the deck into this computer with a USB cable and turn on Claude Code's voice dictation once (`/voice`, needs a claude.ai login). In VS Code the Claude panel must have focus.
-   - A project can add its own prompts to the deck in `.claude/playdeck.json`: `{"prompts": ["Run the e2e tests", "..."]}`. Offer to create one for the current project.
-
-End with one sentence on what was set up.
+Then offer a practice approval: run the same command with `test` instead of `setup`, after telling them to press the button marked Allow.

@@ -12,7 +12,16 @@ This firmware turns the PlayDeck into a companion for [Claude Code](https://clau
 - **Send to Claude**: pick a prompt with the knob ("Continue", "Run the tests and fix any failures", ...) and Claude gets it as your next message
 - **A pet**: Melty, a slice of toast with a pat of melting butter, hops out of the Toasty Gear toaster at boot and lives on the home screen. It thinks, types on a tiny laptop, waves when Claude needs you, celebrates finished turns, gets hearts when you approve quickly, and gets dizzy if you spin the knob fast. With no session running it sleeps in the toaster under a clock.
 
-It runs over WiFi only. Nothing needs to be installed on the computer except a Claude Code plugin (a Python script with no dependencies).
+Claude Code never talks to the deck directly. A Claude Code plugin runs a small helper script (Python, no dependencies) that talks to the deck over your WiFi:
+
+| Works with | Functions |
+|---|---|
+| The deck alone | Clock, Bug Hop, the pet |
+| WiFi and the plugin | Status, tasks, approvals, sending prompts, context size in VS Code |
+| The above and the status line (added by setup) | Plan limits, session cost, model, exact context % |
+| A USB cable to the computer | Hold to talk, sending what you dictated, Stop |
+
+It works on macOS, Linux and Windows and needs Python 3.9 or newer.
 
 | Part | Where |
 |---|---|
@@ -40,25 +49,34 @@ Once it's online, the screen shows a **pairing code** and the device's address. 
 
 ## 2. Set up Claude Code
 
-Copy this into Claude Code (terminal or VS Code), and Claude does the setup:
+In a Claude Code terminal session, install the plugin, then connect the deck:
 
 ```
-Set up my PlayDeck for Claude Code. Install its plugin by running:
-  claude plugin marketplace add TG2025/Play_Deck --sparse .claude-plugin plugin
-  claude plugin install playdeck@playdeck
-If the claude command isn't available, tell me to run these instead:
-  /plugin marketplace add TG2025/Play_Deck
-  /plugin install playdeck@playdeck
+/plugin install playdeck --marketplace TG2025/Play_Deck
+/playdeck:setup
+```
+
+Or paste this into Claude Code, in the terminal or VS Code, and Claude does the first part:
+
+```
+Install the PlayDeck plugin for me by running:
+  claude plugin install playdeck --marketplace TG2025/Play_Deck
+If the claude command isn't on PATH, use the one inside the Claude Code VS Code
+extension (resources/native-binary/claude in its folder under ~/.vscode/extensions).
 Then tell me to start a new Claude Code session and run /playdeck:setup.
 ```
 
-`--sparse` downloads only the plugin (about 50 KB), not this repository. `/playdeck:setup` then checks for Python, finds the deck on the network, pairs with the code on its screen, sets up the status line if you use the terminal, runs a short demo and explains the buttons.
+`/playdeck:setup` finds the deck, pairs with it, adds the status line and shows a hello on the deck. With the deck plugged into the computer by USB there is nothing to type. Without the cable, Claude asks for the code on the deck's pairing screen. Run it again whenever the deck stops showing your sessions.
 
-To do it by hand instead: install the plugin as above, then pair with the code on the deck's pairing screen (`/playdeck:pair ABCD-EFGH-JKLM`, or `/playdeck:pair 192.168.1.42 ABCD-EFGH-JKLM` if the deck isn't found as `playdeck.local`).
+To pair by hand, use `/playdeck:pair ABCD-EFGH-JKLM`, or `/playdeck:pair 192.168.1.42 ABCD-EFGH-JKLM` if the deck isn't found.
+
+**If the deck isn't found**, check that it's on the same WiFi as the computer (guest networks usually separate devices). On a Mac, the app you run Claude Code in also needs System Settings > Privacy & Security > Local Network. In WSL, give the address. On Linux, reading the code over USB needs access to serial ports (`sudo usermod -aG dialout $USER`, then log in again).
+
+**If the router gives the deck a new address**, the helper finds it again by its name, `playdeck.local`. **If the deck has a new pairing code** (it was re-flashed or you made a new code), Claude tells you once per session and the status line shows `deck: run /playdeck:setup`.
 
 For plugin development, add this checkout instead: `/plugin marketplace add /path/to/Play_Deck`.
 
-**Context and usage limits** come from Claude Code's status line. A plugin can't set the status line itself, so `/playdeck:setup` installs it, or run once:
+**Context and usage limits** come from Claude Code's status line. A plugin can't set the status line itself, so `/playdeck:setup` adds it. To add only the status line:
 
 ```
 python3 plugin/scripts/playdeck.py install-statusline   # from the repo root
@@ -66,7 +84,7 @@ python3 plugin/scripts/playdeck.py install-statusline   # from the repo root
 
 The VS Code extension doesn't run status lines. For its sessions the helper reads the context size from the session transcript instead (shown as tokens, e.g. `219k`, until a terminal session's status line has revealed that model's context window), and the 5-hour and 7-day limits show whatever a terminal session last reported (they're account-wide).
 
-This copies the script to `~/.claude/playdeck/` and sets `statusLine` in `~/.claude/settings.json`. If you already have a status line, it leaves yours alone and prints the command to use instead. After installing, the Claude Code status line itself shows `Opus 5.5 | ctx 58% | 5h 31% | 7d 12% | deck`.
+This copies the script to `~/.claude/playdeck/` (kept up to date by the plugin) and sets `statusLine` in `~/.claude/settings.json`. If you already have a status line, it leaves yours alone and prints the command to use instead. After installing, the Claude Code status line itself shows `Opus 5.5 | ctx 58% | 5h 31% | 7d 12% | deck`.
 
 Check the connection with `playdeck.py status`, or run `playdeck.py test` to send a demo, including an approval request, to the device.
 
@@ -216,7 +234,8 @@ Every request also carries `ts` (epoch ms) and `tz` (local UTC offset in seconds
 
 ## Status
 
-- The helper and protocol are tested end to end against `tools/mock_device.py`: pairing, wrong code, forged replies, allow/deny/terminal, timeout, device offline, tasks and usage.
+- The helper is tested against `tools/mock_device.py` by `python3 -m unittest discover tests`: setup, pairing, a deck that moved, a rejected code, and the real hook commands in each shell. CI is set up to run it on macOS, Linux and Windows, there both in Git Bash and in PowerShell.
+- On Windows, reading the pairing code over USB hasn't been tried with a real deck yet. If it fails, setup asks for the code.
 - The firmware runs on the PlayDeck: approvals, the boot animation, every pet mood and every screen have been checked on the device with `tools/screenshot.py`.
 - The field names for `rate_limits` and `context_window` in the status line were read from Claude Code 2.1.339. If a gauge stays at `--`, check `debug-statusline.json` with debug enabled.
 - Task tracking for the newer `TaskCreate`/`TaskUpdate` tools is best-effort. `TodoWrite` is fully supported.

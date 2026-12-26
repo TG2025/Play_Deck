@@ -56,3 +56,23 @@ jobs:
       - name: Check plugin manifests
         run: |
           python -c "import json; [json.load(open(p)) for p in ('.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/hooks/hooks.json')]"
+
+  plugin:
+    name: Plugin on ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.9", "3.x"]
+        exclude:   # GitHub has no Python 3.9 for its newest Ubuntu
+          - {os: ubuntu-latest, python: "3.9"}
+        include:
+          - {os: ubuntu-24.04, python: "3.9"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test   # on Windows: the hooks in both Git Bash and Windows PowerShell
+        run: python -m unittest discover tests

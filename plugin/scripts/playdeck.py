@@ -5,6 +5,7 @@ Claude Code runs this from hooks and from the status line; it forwards what
 Claude is doing to a PlayDeck on the local network and, for permission
 requests, waits for the Allow / Deny buttons.
 
+    playdeck.py setup [[<host-or-ip>] <code>]      find the deck, pair, add the status line, say hello
     playdeck.py find                               look for a PlayDeck on the network
     playdeck.py pair [<host-or-ip>] <pairing-code> pair with a device (finds it when no host is given)
     playdeck.py install-statusline                 add the status line to ~/.claude/settings.json
@@ -14,7 +15,8 @@ requests, waits for the Allow / Deny buttons.
     playdeck.py wait                               (background hook: delivers commands sent from the deck)
     playdeck.py statusline                         (called by Claude Code's status line)
 
-Standard library only; works with the Python 3.9 that ships with macOS.
+Standard library only, for macOS, Linux and Windows; works with the Python 3.9 that
+ships with macOS. run.sh and run.ps1 next to this file find Python and start it.
 
 Protocol: every request is a POST with a JSON body, signed with
 HMAC-SHA256(pairing code, "POST\\n" + path + "\\n" + nonce + "\\n" + body).
@@ -24,14 +26,19 @@ so a reply that doesn't verify is ignored. The code never leaves the computer.
 
 import hashlib
 import hmac
+import glob
 import http.client
 import json
 import os
 import re
 import secrets
+import select
 import shutil
 import socket
+import struct
+import subprocess
 import sys
+import threading
 import time
 import unicodedata
 
@@ -39,7 +46,12 @@ HOME = os.path.expanduser("~")
 STATE_DIR = os.environ.get("PLAYDECK_HOME", os.path.join(HOME, ".claude", "playdeck"))
 CONFIG_PATH = os.path.join(STATE_DIR, "config.json")
 DOWN_PATH = os.path.join(STATE_DIR, "down-until")
-SETTINGS_PATH = os.path.join(HOME, ".claude", "settings.json")
+PROBLEM_PATH = os.path.join(STATE_DIR, "problem.json")  # why the paired deck can't be used
+LOOKUP_PATH = os.path.join(STATE_DIR, "last-lookup")
+SETTINGS_PATH = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(HOME, ".claude"), "settings.json")
+
+DECK_NAME = "playdeck.local"
+LOOKUP_EVERY_S = 30        # how often hooks may search the network for a deck that moved
 
 PERMISSION_TIMEOUT_S = 60  # how long to wait for a button before falling back to the terminal
 EVENT_TIMEOUT_S = 1.5
@@ -57,36 +69,57 @@ def ensure_state_dir():
 
 
 def load_config():
-    try:
-        with open(CONFIG_PATH) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
+    return read_json(CONFIG_PATH, None)
 
 
 def save_config(cfg):
-    ensure_state_dir()
-    tmp = CONFIG_PATH + ".tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(cfg, f, indent=2)
-    os.replace(tmp, CONFIG_PATH)
+    write_json(CONFIG_PATH, cfg, indent=2, private=True)
 
 
 def read_json(path, default):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8-sig") as f:
             return json.load(f)
     except (OSError, ValueError):
         return default
 
 
-def write_json(path, data):
+def write_json(path, data, indent=None, private=False):
     ensure_state_dir()
     tmp = "%s.%d.tmp" % (path, os.getpid())
-    with open(tmp, "w") as f:
-        json.dump(data, f)
-    os.replace(tmp, path)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600 if private else 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=indent, ensure_ascii=indent is None)
+        if indent:
+            f.write("\n")
+    replace_file(tmp, path)
+
+
+def replace_file(tmp, path):
+    """os.replace; Windows refuses while another process has the file open, so try again."""
+    for attempt in range(10):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if attempt == 9:
+                remove(tmp)
+                raise
+            time.sleep(0.05)
+
+
+def remove(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def read_stdin_json():
+    """Claude Code sends UTF-8; Windows would decode stdin with its own code page."""
+    try:
+        return json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
+    except ValueError:
+        return {}
 
 
 def debug_dump(name, data):
@@ -100,6 +133,10 @@ def debug_dump(name, data):
 # ---------------------------------------------------------------------------
 class DeckError(Exception):
     pass
+
+
+class CodeRejected(DeckError):
+    """A PlayDeck answered, but it has another pairing code."""
 
 
 def normalize_code(code):
@@ -124,24 +161,162 @@ def mark_down():
 
 
 def mark_up():
+    remove(DOWN_PATH)
+    remove(PROBLEM_PATH)
+
+
+# ---------------------------------------------------------------------------
+# Finding the deck on the network
+#
+# The deck answers to playdeck.local (mDNS). Asking for it ourselves works without a
+# system resolver for .local names, which many Linux installs lack, and has a short
+# timeout. The system resolver is the fallback.
+# ---------------------------------------------------------------------------
+def local_addresses():
+    """This computer's IPv4 addresses: with a VPN or virtual adapters the question has to
+    go out on each, or it may never reach the WiFi network."""
+    found = []
     try:
-        os.remove(DOWN_PATH)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # sends nothing; picks the default route's address
+            found.append(s.getsockname()[0])
     except OSError:
         pass
+    if sys.platform == "win32":  # elsewhere this can be a slow DNS lookup
+        try:
+            found += socket.gethostbyname_ex(socket.gethostname())[2]
+        except OSError:
+            pass
+    return [ip for ip in dict.fromkeys(found) if not ip.startswith("127.")]
 
 
-def call(cfg, path, payload, timeout=EVENT_TIMEOUT_S):
-    """Signed POST to the device. Returns the verified JSON reply or raises DeckError."""
+def skip_name(data, pos):
+    while data[pos]:
+        if data[pos] & 0xC0:  # pointer to an earlier name
+            return pos + 2
+        pos += data[pos] + 1
+    return pos + 1
+
+
+def parse_mdns(data, name):
+    """The IPv4 address for name in an mDNS reply, or None."""
+    try:
+        _, flags, questions, answers = struct.unpack(">HHHH", data[:8])
+        if not flags & 0x8000 or name.split(".")[0].lower().encode() not in data.lower():
+            return None
+        pos = 12
+        for _ in range(questions):
+            pos = skip_name(data, pos) + 4
+        for _ in range(answers):
+            pos = skip_name(data, pos)
+            kind, _, _, size = struct.unpack(">HHIH", data[pos:pos + 10])
+            pos += 10
+            if kind == 1 and size == 4:
+                return socket.inet_ntoa(data[pos:pos + 4])
+            pos += size
+    except (IndexError, struct.error, OSError):
+        pass
+    return None
+
+
+def mdns_lookup(name, timeout=1.5):
+    labels = b"".join(bytes([len(p)]) + p.encode() for p in name.split("."))
+    query = struct.pack(">6H", 0, 0, 1, 0, 0, 0) + labels + b"\0" + struct.pack(">HH", 1, 0x8001)
+    socks = []
+    try:
+        for ip in local_addresses():
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            socks.append(s)
+            try:
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                s.bind((ip, 0))
+            except OSError:
+                pass
+        end = time.time() + timeout
+        ask_again = 0
+        while socks and time.time() < end:
+            if time.time() >= ask_again:  # UDP gets lost, more so on WiFi
+                ask_again = time.time() + 0.5
+                for s in socks:
+                    try:
+                        s.sendto(query, ("224.0.0.251", 5353))
+                    except OSError:
+                        pass
+            for s in select.select(socks, [], [], 0.1)[0]:
+                try:
+                    ip = parse_mdns(s.recv(4096), name)
+                except OSError:
+                    continue
+                if ip:
+                    return ip
+    except OSError:
+        pass
+    finally:
+        for s in socks:
+            s.close()
+    return None
+
+
+def system_lookup(name, timeout=2):
+    """gethostbyname, given up on after a while: for .local it can block for many seconds."""
+    result = []
+
+    def run():
+        try:
+            result.append(socket.gethostbyname(name))
+        except (OSError, UnicodeError):
+            pass
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(timeout)
+    return result[0] if result else None
+
+
+def is_ip(host):
+    return bool(re.match(r"^\d+\.\d+\.\d+\.\d+$", host or ""))
+
+
+def resolve(name):
+    if is_ip(name):
+        return name
+    return (mdns_lookup(name) if name.endswith(".local") else None) or system_lookup(name)
+
+
+def deck_addresses(cfg, search):
+    """Addresses to try, best first. The router can give the deck a new one at any time, so
+    when the last known address fails, look it up by name; hooks do that only now and then."""
+    tried = set()
+    if cfg.get("ip"):
+        tried.add(cfg["ip"])
+        yield cfg["ip"]
+    names = [cfg.get("host")]
+    if cfg.get("port", 80) == 80:  # another port is the simulator, not a deck
+        names.append(DECK_NAME)
+    if not search and cfg.get("ip"):
+        if time.time() - mtime(LOOKUP_PATH) < LOOKUP_EVERY_S:
+            return
+        touch(LOOKUP_PATH)
+    for name in dict.fromkeys(n for n in names if n):
+        ip = resolve(name)
+        if ip and ip not in tried:
+            tried.add(ip)
+            yield ip
+
+
+def call(cfg, path, payload, timeout=EVENT_TIMEOUT_S, search=False):
+    """Signed POST to the device. Returns the verified JSON reply or raises DeckError.
+    search: look the deck up by name even if that was done a moment ago."""
     key = normalize_code(cfg["code"]).encode()
     body = json.dumps(payload, separators=(",", ":"), ensure_ascii=True)
-    nonce = secrets.token_hex(16)
-    sig = hmac.new(key, ("POST\n%s\n%s\n%s" % (path, nonce, body)).encode(), hashlib.sha256).hexdigest()
-
-    hosts = [cfg.get("ip"), cfg.get("host")]
-    last_err = None
-    for host in [h for h in hosts if h]:
+    port = cfg.get("port", 80)
+    error = None
+    for ip in deck_addresses(cfg, search):
+        nonce = secrets.token_hex(16)
+        sig = hmac.new(key, ("POST\n%s\n%s\n%s" % (path, nonce, body)).encode(), hashlib.sha256).hexdigest()
         try:
-            conn = http.client.HTTPConnection(host, cfg.get("port", 80), timeout=timeout)
+            conn = http.client.HTTPConnection(ip, port, timeout=timeout)
             conn.request("POST", path, body=body, headers={
                 "Content-Type": "application/json",
                 "X-Deck-Nonce": nonce,
@@ -153,31 +328,44 @@ def call(cfg, path, payload, timeout=EVENT_TIMEOUT_S):
             rsig = resp.getheader("X-Deck-Sig", "")
             conn.close()
         except (OSError, http.client.HTTPException) as e:
-            last_err = e
+            error = error or DeckError("cannot reach the device (%s)" % e)
             continue
+        # Something else may have the deck's old address by now: try the next one
         if resp.status == 401:
-            raise DeckError("the device rejected the pairing code (re-pair with `playdeck.py pair`)")
+            if hello("%s:%d" % (ip, port), timeout):
+                error = CodeRejected("the device rejected the pairing code")
+            continue
         expect = hmac.new(key, ("RESP\n%s\n%s" % (nonce, raw)).encode(), hashlib.sha256).hexdigest()
-        if not hmac.compare_digest(expect, rsig.lower()):
-            raise DeckError("reply from %s was not signed by the paired device" % host)
-        if host != cfg.get("ip"):
-            remember_ip(cfg, host)
+        if not hmac.compare_digest(expect.encode(), rsig.lower().encode("utf-8", "replace")):
+            if not isinstance(error, CodeRejected):
+                error = DeckError("reply from %s was not signed by the paired device" % ip)
+            continue
+        if ip != cfg.get("ip"):
+            remember_ip(cfg, ip)
         try:
             return json.loads(raw)
         except ValueError:
             raise DeckError("bad reply: %r" % raw[:200])
-    raise DeckError("cannot reach the device (%s)" % last_err)
+    error = error or DeckError("cannot find the device on the network")
+    if isinstance(error, CodeRejected):
+        note_rejected(cfg)
+    raise error
 
 
-def remember_ip(cfg, host):
-    """Cache the resolved IP so later calls skip .local lookups."""
-    try:
-        ip = socket.gethostbyname(host)
-    except OSError:
-        return
-    if ip and ip != cfg.get("ip"):
-        cfg["ip"] = ip
-        save_config(cfg)
+def remember_ip(cfg, ip):
+    """Keep the deck's new address. Only that: the deck may have been paired again since
+    this process read the config."""
+    cfg["ip"] = ip
+    saved = load_config()
+    if saved and saved.get("code") == cfg.get("code") and saved.get("ip") != ip:
+        saved["ip"] = ip
+        save_config(saved)
+
+
+def note_rejected(cfg):
+    saved = load_config()
+    if saved and saved.get("code") == cfg.get("code") and not os.path.exists(PROBLEM_PATH):
+        write_json(PROBLEM_PATH, {"problem": "code"})
 
 
 def send(path, payload, timeout=EVENT_TIMEOUT_S):
@@ -192,6 +380,21 @@ def send(path, payload, timeout=EVENT_TIMEOUT_S):
     except DeckError:
         mark_down()
         return None
+
+
+def tell_user_once(sid):
+    """A deck that is switched off is normal, but a rejected code never fixes itself: say
+    so in Claude, once per session. Async hook output reaches Claude, not the user, so it
+    asks Claude to pass it on."""
+    problem = read_json(PROBLEM_PATH, None)
+    if not isinstance(problem, dict) or sid in problem.get("told", []):
+        return
+    problem["told"] = (problem.get("told") or [])[-20:] + [sid]
+    write_json(PROBLEM_PATH, problem)
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
+          "From the playdeck plugin: the user's PlayDeck is on the network but rejects this computer's pairing "
+          "code (it was reset or re-flashed), so it shows nothing from Claude Code. Mention this to the user in "
+          "one sentence and say that /playdeck:setup reconnects it."}}))
 
 
 # ---------------------------------------------------------------------------
@@ -429,12 +632,14 @@ def handle_hook(data):
     if name == "PermissionRequest":
         handle_permission(data, base)
     elif name == "SessionStart":
+        refresh_copy()
         event(base, "idle", "Session %s" % (data.get("source") or "started"))
         push_prompts()
         push_project_prompts(data, base)
     elif name == "UserPromptSubmit":
         touch(turn_path(base["sid"]))  # a running waiter steps aside for this turn
         event(base, "thinking", data.get("prompt") or "Thinking...")
+        tell_user_once(base["sid"])
     elif name == "PreToolUse":
         if tool in ("TodoWrite",):
             update_tasks(base["sid"], base, tool, inp, None)
@@ -563,14 +768,10 @@ def push_project_prompts(data, base):
 
 
 def cmd_wait(_args):
-    try:
-        data = json.load(sys.stdin)
-    except ValueError:
-        data = {}
+    data = read_stdin_json()
     if data.get("stop_hook_active"):
         return  # Claude is continuing on its own; the next Stop starts a waiter
-    cfg = load_config()
-    if not cfg:
+    if not load_config():
         return
     base = base_fields(data)
     sid = base["sid"]
@@ -592,10 +793,13 @@ def cmd_wait(_args):
             return
         if mtime(turn_path(sid)) > start:
             return  # the user typed in the terminal
+        cfg = load_config()  # each time: the deck may have been paired again
+        if not cfg:
+            return
         try:  # no device_down() check: the waiter is in the background, it can afford to retry
             cmd = call(cfg, "/api/cmd/take", {"sid": sid}).get("cmd")
-        except DeckError:
-            time.sleep(5)
+        except DeckError as e:
+            time.sleep(30 if isinstance(e, CodeRejected) else 5)
             continue
         if cmd:
             event(base, "thinking", cmd)
@@ -754,7 +958,10 @@ def handle_statusline(data):
         parts.append("7d %d%%" % d7)
     cfg = load_config()
     if cfg:
-        parts.append("deck off" if device_down() else "deck")
+        if os.path.exists(PROBLEM_PATH):
+            parts.append("deck: run /playdeck:setup")
+        else:
+            parts.append("deck off" if device_down() else "deck")
     print(" | ".join(parts))
 
     if not cfg:
@@ -781,9 +988,6 @@ def handle_statusline(data):
 # ---------------------------------------------------------------------------
 # CLI commands
 # ---------------------------------------------------------------------------
-DISCOVERY_HOSTS = ["playdeck.local"]
-
-
 def hello(host, timeout=3):
     """The device's unauthenticated identity, or None."""
     try:
@@ -800,93 +1004,365 @@ def hello(host, timeout=3):
         return None
 
 
-def find_decks():
-    found = []
-    for name in DISCOVERY_HOSTS:
-        try:
-            ip = socket.gethostbyname(name)
-        except OSError:
-            continue
-        if hello(ip):
-            found.append((name, ip))
-    return found
+def find_deck():
+    """The deck's IP address, or None."""
+    for ip in dict.fromkeys([resolve(DECK_NAME), (load_config() or {}).get("ip")]):
+        if ip and hello(ip):
+            return ip
+    return None
+
+
+def not_found_help():
+    text = ("No PlayDeck found on this network. Check that it shows the pairing screen or a session (not the "
+            "WiFi setup screen) and is on the same network as this computer, not a guest network.")
+    if sys.platform == "darwin":
+        text += (" On a Mac, also allow the app Claude Code runs in (Terminal, VS Code, ...) under System "
+                 "Settings > Privacy & Security > Local Network.")
+    elif sys.platform.startswith("linux") and "microsoft" in os.uname().release.lower():
+        text += " WSL usually can't search the WiFi network, so the address is needed here."
+    return text + " Or use the IP address shown on its pairing screen (hold the knob for 3 seconds)."
 
 
 def cmd_find(_args):
-    found = find_decks()
-    if not found:
-        print("No PlayDeck found as playdeck.local. Check that it shows the pairing screen or a "
-              "session (not the WiFi setup screen) and is on the same network as this computer, "
-              "or use the IP address shown on its pairing screen.")
-        sys.exit(1)
-    for name, ip in found:
-        print("PlayDeck found: %s (%s)" % (name, ip))
+    ip = find_deck()
+    if not ip:
+        sys.exit(not_found_help())
+    print("PlayDeck found: %s (%s)" % (DECK_NAME, ip))
 
 
-def cmd_pair(args):
-    if len(args) == 1:  # just the code: find the device
-        found = find_decks()
-        if not found:
-            sys.exit("Couldn't find the PlayDeck on the network. Run again with the IP address "
-                     "from its pairing screen: playdeck.py pair <ip> <code>")
-        args = [found[0][1], args[0]]
-    if len(args) != 2:
-        sys.exit("usage: playdeck.py pair [<host-or-ip>] <pairing-code>")
-    host, code = args
-    if len(normalize_code(code)) != 12:
-        sys.exit("The pairing code has 12 letters/digits, like ABCD-EFGH-JKLM.")
+# --- The pairing code over USB ---------------------------------------------
+#
+# Plugged into this computer, the deck tells its address and pairing code over its USB
+# serial port ("pair", see serialCommand() in the firmware), so nobody has to type it.
+USB_VID, USB_PID = 0x303A, 0x1001  # any ESP32-S3 has these; only a deck answers "pair"
+PAIR_REPLY = re.compile(r"^pair (\S*) ((?:[A-Z2-9]{4}-){2}[A-Z2-9]{4}) \(", re.M)
+
+
+def usb_ports():
+    if sys.platform == "darwin":
+        import plistlib
+        raw = subprocess.run(["ioreg", "-a", "-r", "-c", "IOUSBHostDevice", "-l"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout
+        ports = []
+
+        def walk(node, ours):
+            if "idVendor" in node:
+                ours = node["idVendor"] == USB_VID and node.get("idProduct") == USB_PID
+            if ours and node.get("IOCalloutDevice"):
+                ports.append(node["IOCalloutDevice"])
+            for child in node.get("IORegistryEntryChildren", []):
+                walk(child, ours)
+
+        for root in plistlib.loads(raw) if raw else []:
+            walk(root, False)
+        return list(dict.fromkeys(ports))
+    if sys.platform == "win32":
+        import winreg
+        ports = []
+        present = set()
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DEVICEMAP\SERIALCOMM") as k:
+                for i in range(winreg.QueryInfoKey(k)[1]):
+                    present.add(winreg.EnumValue(k, i)[1])
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Enum\USB") as usb:
+                for i in range(winreg.QueryInfoKey(usb)[0]):
+                    dev = winreg.EnumKey(usb, i)
+                    if not dev.upper().startswith("VID_%04X&PID_%04X" % (USB_VID, USB_PID)):
+                        continue
+                    with winreg.OpenKey(usb, dev) as d:
+                        for j in range(winreg.QueryInfoKey(d)[0]):
+                            try:
+                                with winreg.OpenKey(d, winreg.EnumKey(d, j) + r"\Device Parameters") as params:
+                                    port = winreg.QueryValueEx(params, "PortName")[0]
+                            except OSError:
+                                continue  # the keyboard half of the deck has no port
+                            if port in present:
+                                ports.append(port)
+        except OSError:
+            pass
+        return list(dict.fromkeys(ports))
+    ports = []
+    for tty in sorted(glob.glob("/sys/class/tty/ttyACM*")):
+        usb = os.path.dirname(os.path.realpath(os.path.join(tty, "device")))
+        try:
+            ids = []
+            for name in ("idVendor", "idProduct"):
+                with open(os.path.join(usb, name)) as f:
+                    ids.append(int(f.read(), 16))
+        except (OSError, ValueError):
+            continue
+        if ids == [USB_VID, USB_PID]:
+            ports.append("/dev/" + os.path.basename(tty))
+    return ports
+
+
+def ask_serial_posix(port, line, done, timeout):
+    import termios
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    try:
+        attr = termios.tcgetattr(fd)
+        attr[0] = attr[1] = attr[3] = 0  # raw: no echo, no line editing, no translation
+        attr[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        attr[4] = attr[5] = termios.B115200
+        termios.tcsetattr(fd, termios.TCSANOW, attr)
+        time.sleep(0.3)
+        os.write(fd, line)
+        out = b""
+        end = time.time() + timeout
+        while time.time() < end and not done(out):
+            if select.select([fd], [], [], 0.1)[0]:
+                out += os.read(fd, 4096)
+        return out
+    finally:
+        os.close(fd)
+
+
+def ask_serial_windows(port, line, done, timeout):
+    import ctypes
+    from ctypes import wintypes
+
+    class DCB(ctypes.Structure):
+        _fields_ = [("DCBlength", wintypes.DWORD), ("BaudRate", wintypes.DWORD), ("flags", wintypes.DWORD),
+                    ("wReserved", wintypes.WORD), ("XonLim", wintypes.WORD), ("XoffLim", wintypes.WORD),
+                    ("ByteSize", ctypes.c_ubyte), ("Parity", ctypes.c_ubyte), ("StopBits", ctypes.c_ubyte),
+                    ("chars", ctypes.c_char * 5), ("wReserved1", wintypes.WORD)]
+
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                              wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    for fn in (k.ReadFile, k.WriteFile):
+        fn.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+                       ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    k.BuildCommDCBW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(DCB)]
+    k.GetCommState.argtypes = k.SetCommState.argtypes = [wintypes.HANDLE, ctypes.POINTER(DCB)]
+    k.SetCommTimeouts.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD * 5)]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    def check(ok):
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    h = k.CreateFileW("\\\\.\\" + port, 0xC0000000, 0, None, 3, 0, None)  # read+write, existing
+    if h is None or h == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        dcb = DCB()
+        dcb.DCBlength = ctypes.sizeof(DCB)
+        check(k.GetCommState(h, ctypes.byref(dcb)))
+        # the deck only answers while DTR is on
+        check(k.BuildCommDCBW("baud=115200 parity=N data=8 stop=1 dtr=on rts=on", ctypes.byref(dcb)))
+        check(k.SetCommState(h, ctypes.byref(dcb)))
+        # a read returns after 100 ms with whatever has arrived; writes give up after 1 s
+        check(k.SetCommTimeouts(h, ctypes.byref((wintypes.DWORD * 5)(20, 0, 100, 0, 1000))))
+        time.sleep(0.3)
+        n = wintypes.DWORD()
+        check(k.WriteFile(h, ctypes.create_string_buffer(line), len(line), ctypes.byref(n), None))
+        buf = ctypes.create_string_buffer(4096)
+        out = b""
+        end = time.time() + timeout
+        while time.time() < end and not done(out):
+            check(k.ReadFile(h, buf, len(buf), ctypes.byref(n), None))
+            out += buf.raw[:n.value]
+        return out
+    finally:
+        k.CloseHandle(h)
+
+
+def usb_pairing():
+    """(ip, code, note) from a deck plugged into this computer; ip is "" while it isn't on
+    WiFi. Without an answer code is None, and note says why if the user can do something."""
+    note = ""
+    try:
+        ports = usb_ports()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        ports = []
+    ask = ask_serial_windows if sys.platform == "win32" else ask_serial_posix
+    for port in ports:
+        try:
+            raw = ask(port, b"\npair\n", lambda b: PAIR_REPLY.search(b.decode("ascii", "replace")), 2)
+        except PermissionError:
+            note = "A device on USB port %s can't be opened: " % port
+            note += ("your user needs access to serial ports (sudo usermod -aG dialout $USER, or the group uucp "
+                     "on Arch, then log in again)." if sys.platform.startswith("linux")
+                     else "another program, such as a serial monitor, is using it.")
+            continue
+        except Exception:  # unplugged, busy, odd driver: typing the code still works
+            continue
+        m = PAIR_REPLY.search(raw.decode("ascii", "replace"))
+        if m:
+            return m.group(1), m.group(2), ""
+    return "", None, note
+
+
+# --- Pairing ----------------------------------------------------------------
+def pair_with(host, code):
+    """Check the code against the deck and save it. Raises DeckError."""
     port = 80
     if re.match(r"^[^:]+:\d+$", host):  # host:port, e.g. for tools/mock_device.py
         host, port = host.split(":")[0], int(host.split(":")[1])
-    cfg = {"host": host, "code": normalize_code(code), "port": port,
-           "permission_timeout": PERMISSION_TIMEOUT_S}
-    old = load_config() or {}
-    for k in ("permission_timeout", "debug"):
-        if k in old:
-            cfg[k] = old[k]
-    try:
-        r = call(cfg, "/api/ping", {}, timeout=5)
-    except DeckError as e:
-        sys.exit("Pairing failed: %s" % e)
+    cfg = dict(load_config() or {})  # keep the user's prompts, voice keys and timeout
+    cfg.pop("ip", None)
+    # The name outlives the address, which the router can change
+    cfg.update(host=DECK_NAME if port == 80 and is_ip(host) else host, code=normalize_code(code), port=port)
+    cfg.setdefault("permission_timeout", PERMISSION_TIMEOUT_S)
+    if is_ip(host):
+        cfg["ip"] = host
+    r = call(cfg, "/api/ping", {}, timeout=5, search=True)
     if not r.get("ok"):
-        sys.exit("Pairing failed: unexpected reply %r" % r)
-    remember_ip(cfg, host)
-    if "ip" not in cfg:
-        try:
-            cfg["ip"] = socket.gethostbyname(host)
-        except OSError:
-            pass
+        raise DeckError("unexpected reply %r" % r)
     save_config(cfg)
     mark_up()
-    print("Paired with the PlayDeck at %s. Settings saved to %s" % (cfg.get("ip", host), CONFIG_PATH))
+    return cfg
+
+
+def cmd_pair(args):
+    if not 1 <= len(args) <= 2:
+        sys.exit("usage: playdeck.py pair [<host-or-ip>] <pairing-code>")
+    code = args[-1]
+    if len(normalize_code(code)) != 12:
+        sys.exit("The pairing code has 12 letters/digits, like ABCD-EFGH-JKLM.")
+    host = args[0] if len(args) == 2 else find_deck()
+    if not host:
+        sys.exit(not_found_help())
+    try:
+        cfg = pair_with(host, code)
+    except CodeRejected:
+        sys.exit("Pairing failed: the PlayDeck has another code. Check it on the pairing screen "
+                 "(hold the knob for 3 seconds).")
+    except DeckError as e:
+        sys.exit("Pairing failed: %s" % e)
+    push_prompts()
+    print("Paired with the PlayDeck at %s." % cfg.get("ip", host))
+
+
+# --- Status line -------------------------------------------------------------
+def refresh_copy(create=False):
+    """The status line runs a copy of this script in STATE_DIR, because the plugin's own
+    folder changes with every update. Keep the copy the same as the plugin."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    if os.path.realpath(here) == os.path.realpath(STATE_DIR):
+        return
+    for name in ("playdeck.py", "run.ps1"):
+        src, dst = os.path.join(here, name), os.path.join(STATE_DIR, name)
+        try:
+            with open(src, "rb") as f:
+                new = f.read()
+            old = None
+            if os.path.exists(dst):
+                with open(dst, "rb") as f:
+                    old = f.read()
+            if new != old and (create or old is not None):
+                ensure_state_dir()
+                tmp = "%s.%d.tmp" % (dst, os.getpid())
+                with open(tmp, "wb") as f:
+                    f.write(new)
+                replace_file(tmp, dst)
+        except OSError:
+            if create:
+                raise
+
+
+def statusline_command():
+    if sys.platform == "win32":  # runs in Git Bash or PowerShell; this works in both
+        return ('powershell -NoProfile -ExecutionPolicy Bypass -File "%s" statusline'
+                % os.path.join(STATE_DIR, "run.ps1").replace("\\", "/"))
+    return 'python3 "%s" statusline' % os.path.join(STATE_DIR, "playdeck.py")
+
+
+def install_statusline():
+    """Point Claude Code's status line at the copy. Returns (installed, message)."""
+    path = os.path.realpath(SETTINGS_PATH)  # may be a link into a dotfiles folder
+    settings = {}
+    if os.path.exists(path):
+        settings = read_json(path, None)
+        if not isinstance(settings, dict):
+            return False, "%s can't be read as JSON, so it was left alone." % path
+    command = statusline_command()
+    existing = (settings.get("statusLine") or {}).get("command")
+    if existing and existing != command:
+        return False, ("There is already a status line (%s), so it was left alone. To use the PlayDeck one, "
+                       "set statusLine.command to:\n  %s" % (existing, command))
+    refresh_copy(create=True)
+    if not existing:
+        settings["statusLine"] = {"type": "command", "command": command, "refreshInterval": 30}
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write_json(path, settings, indent=2)
+    return True, "Status line installed: usage limits show on the deck from the next terminal session."
 
 
 def cmd_install_statusline(_args):
-    """Copy this script to a stable path and point Claude Code's status line at it."""
-    ensure_state_dir()
-    target = os.path.join(STATE_DIR, "playdeck.py")
-    if os.path.abspath(__file__) != os.path.abspath(target):
-        shutil.copyfile(__file__, target)
-    settings = read_json(SETTINGS_PATH, {})
-    command = 'python3 "%s" statusline' % target
-    existing = (settings.get("statusLine") or {}).get("command")
-    if existing and existing != command:
-        sys.exit("You already have a status line (%s).\nNot changing it. To use the PlayDeck one, set "
-                 "statusLine.command to:\n  %s" % (existing, command))
-    settings["statusLine"] = {"type": "command", "command": command, "refreshInterval": 30}
-    write_json(SETTINGS_PATH, settings)
-    print("Status line installed in %s (restart Claude Code to see it)." % SETTINGS_PATH)
+    ok, message = install_statusline()
+    if not ok:
+        sys.exit(message)
+    print(message)
+
+
+def cmd_setup(args):
+    """Everything from a new deck to a working one; safe to run again. /playdeck:setup runs
+    this and reads the output: exit code 3 means it needs the code (or address) as arguments."""
+    if sys.platform == "win32":
+        ensure_state_dir()  # where run.sh and run.ps1 find Python when it isn't on PATH
+        with open(os.path.join(STATE_DIR, "python"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(sys.executable.replace("\\", "/") + "\n")
+
+    cfg = load_config()
+    if args:
+        cmd_pair(args)
+    else:
+        working = False
+        if cfg:
+            try:
+                call(cfg, "/api/ping", {}, timeout=3, search=True)
+                mark_up()
+                working = True
+                print("Already paired with the PlayDeck at %s." % cfg.get("ip"))
+            except DeckError:
+                pass
+        if not working:
+            ip, code, note = usb_pairing()
+            if code and not ip:
+                sys.exit("The PlayDeck is plugged in but not on WiFi yet. Scan the QR code on its screen with a "
+                         "phone, choose this computer's WiFi network, then run setup again.")
+            if code:
+                try:
+                    pair_with(ip, code)
+                except DeckError as e:
+                    sys.exit("The PlayDeck is plugged in and on WiFi at %s, but this computer can't reach it there "
+                             "(%s). %s" % (ip, e, not_found_help()))
+                print("Paired over USB with the PlayDeck at %s; no code needed." % ip)
+                push_prompts()
+            else:
+                if note:
+                    print(note)
+                found = find_deck()
+                if found:
+                    print("PlayDeck found at %s. NEEDS CODE: run setup again with the 12-character code from its "
+                          "pairing screen (hold the knob for 3 seconds to open it)." % found)
+                else:
+                    print(not_found_help() + " NEEDS ADDRESS AND CODE: run setup again with both.")
+                sys.exit(3)
+
+    print(install_statusline()[1])
+    base = {"sid": "setup001", "proj": "PlayDeck", "ts": now_ms()}
+    if send("/api/event", dict(base, st="done", txt="Hello! This computer is connected."), timeout=3) is None:
+        sys.exit("Paired, but the deck stopped answering just now. Run setup again in a moment.")
+    time.sleep(4)
+    send("/api/event", dict(base, ts=now_ms(), st="end", txt=""))
+    print("READY: the deck showed a hello and Claude Code sessions now appear on it.")
 
 
 def cmd_status(_args):
     cfg = load_config()
     if not cfg:
-        print("Not paired. Run: playdeck.py pair <host-or-ip> <pairing-code>")
+        print("Not paired. Run /playdeck:setup in Claude Code.")
         return
-    print("Device: %s (%s)" % (cfg.get("host"), cfg.get("ip", "?")))
     try:
-        call(cfg, "/api/ping", {}, timeout=3)
-        print("Reachable, pairing OK.")
+        call(cfg, "/api/ping", {}, timeout=3, search=True)
+        mark_up()
+        print("Device: %s (%s)\nReachable, pairing OK." % (cfg.get("host"), cfg.get("ip")))
+    except CodeRejected:
+        print("The PlayDeck is on the network but has another pairing code. Run /playdeck:setup to reconnect it.")
     except DeckError as e:
         print("Problem: %s" % e)
 
@@ -929,22 +1405,19 @@ def main():
         return
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd in ("hook", "statusline"):
-        try:
-            data = json.load(sys.stdin)
-        except ValueError:
-            data = {}
+        data = read_stdin_json()
         try:
             (handle_hook if cmd == "hook" else handle_statusline)(data)
         except Exception as e:  # a broken helper must never break Claude Code
             try:
                 ensure_state_dir()
-                with open(os.path.join(STATE_DIR, "error.log"), "a") as f:
+                with open(os.path.join(STATE_DIR, "error.log"), "a", encoding="utf-8") as f:
                     f.write("%s %s: %r\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), cmd, e))
             except OSError:
                 pass
         return
     commands = {"find": cmd_find, "pair": cmd_pair, "install-statusline": cmd_install_statusline,
-                "status": cmd_status, "test": cmd_test, "wait": cmd_wait}
+                "status": cmd_status, "test": cmd_test, "wait": cmd_wait, "setup": cmd_setup}
     if cmd not in commands:
         sys.exit("unknown command %r\n\n%s" % (cmd, __doc__))
     commands[cmd](args)

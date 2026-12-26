@@ -1,5 +1,5 @@
 {
   "name": "playdeck",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Show Claude Code's status, tasks and usage limits on a PlayDeck, and approve permission requests with its buttons."
 }
