@@ -30,6 +30,7 @@ permissions = {}   # id -> dict(decision=..., tool=..., detail=...)
 next_id = [1]
 pending_cmds = {}  # sid -> command queued on the "deck"
 seen_nonces = set()
+sessions = set()    # sids the "deck" shows
 log_lines = []     # everything received, for tests
 
 
@@ -81,9 +82,12 @@ class Handler(BaseHTTPRequestHandler):
     def route(self, req):
         p = self.path
         if p == "/api/ping":
-            out("ping (paired)")
-            return {"ok": True, "v": 1}
+            if req.get("show"):
+                out("HELLO from %s" % req.get("proj"))
+            return dict({"ok": True, "v": 1, "fw": "mock", "sessions": len(sessions)},
+                        **({"shown": True} if req.get("show") else {}))
         if p == "/api/event":
+            (sessions.discard if req.get("st") == "end" else sessions.add)(req.get("sid"))
             out("[%s] %-8s %s" % (req.get("proj"), req.get("st", "").upper(), req.get("txt", "")))
             return {"ok": True}
         if p == "/api/tasks":
@@ -129,7 +133,7 @@ class Handler(BaseHTTPRequestHandler):
                 cmd = pending_cmds.pop(req.get("sid"), None)
             if cmd:
                 out("[%s] command taken: %s" % (req.get("sid"), cmd))
-            return {"cmd": cmd}
+            return {"cmd": cmd} if req.get("sid") in sessions else {"cmd": cmd, "known": False}
         if p == "/api/prompts":
             out("prompts: %s" % " | ".join(req.get("items", [])))
             return {"ok": True}

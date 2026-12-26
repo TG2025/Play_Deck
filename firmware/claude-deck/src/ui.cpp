@@ -33,8 +33,8 @@ static constexpr lgfx::textdatum_t TC = lgfx::textdatum_t::top_center;
 static constexpr lgfx::textdatum_t TR = lgfx::textdatum_t::top_right;
 static constexpr lgfx::textdatum_t MC = lgfx::textdatum_t::middle_center;
 
-enum View : uint8_t { V_BOOT, V_APPROVAL, V_SETUP, V_CONNECTING, V_PAIR, V_TASKS, V_HOME, V_CLOCK, V_SEND, V_GAME };
-enum Screen : uint8_t { SCR_HOME, SCR_TASKS, SCR_PAIR, SCR_SEND, SCR_GAME };
+enum View : uint8_t { V_BOOT, V_APPROVAL, V_SETUP, V_CONNECTING, V_PAIR, V_TASKS, V_HOME, V_CLOCK, V_SEND, V_GAME, V_STATUS, V_PING };
+enum Screen : uint8_t { SCR_HOME, SCR_TASKS, SCR_STATUS, SCR_SEND, SCR_GAME };
 static Screen screen = SCR_HOME;
 static int taskScroll = 0;
 static int sendSel = 0;
@@ -47,6 +47,11 @@ static bool lastKbReady = false;
 static bool talkPreview = false;  // debug "talkview": draw the listening screen without keys
 static bool talkingNow() { return kbTalking() || talkPreview; }
 static int detailScroll = 0;
+static uint32_t pingUntil = 0;       // greeting a computer until then
+static char pingFrom[28] = "";
+static uint32_t testStart = 0;       // connection test on the status screen (0 = not run)
+static uint32_t newCodeUntil = 0;    // holding the knob again before then makes a new code
+static const uint32_t PING_MS = 6000, TEST_MS = 8000, NEW_CODE_MS = 5000;
 static uint16_t lastFrontId = 0;
 static bool dimmed = false;
 static uint32_t lastDraw = 0, lastAnim = 0;
@@ -613,7 +618,8 @@ static void drawClock() {
     strftime(buf, sizeof(buf), "%a %d %b", &tmv);
     char line[64];
     snprintf(line, sizeof(line), "%s  -  no sessions", buf);
-    text(line, SCREEN_W / 2, 66, &fonts::DejaVu12, C_MUTED, TC);
+    if (oldCodeSeen()) text("Reconnect: run /playdeck:setup", SCREEN_W / 2, 66, &fonts::DejaVu12, C_YELLOW, TC);
+    else text(line, SCREEN_W / 2, 66, &fonts::DejaVu12, C_MUTED, TC);
   } else {
     text("Waiting for Claude Code", SCREEN_W / 2, 18, &fonts::DejaVu18, C_TEXT, TC);
     char buf[64];
@@ -925,34 +931,148 @@ static void sendSelected() {
 // ---------------------------------------------------------------------------
 // Pairing
 // ---------------------------------------------------------------------------
-static void drawPair() {
-  text("Pair with Claude Code", 12, 10, &fonts::DejaVu18, C_TEXT);
-  text("Pairing code", SCREEN_W / 2, 42, &fonts::DejaVu12, C_MUTED, TC);
-  text(pairingCode(), SCREEN_W / 2, 60, &fonts::DejaVu24, C_ORANGE, TC);
-
-  char buf[80];
-  snprintf(buf, sizeof(buf), "%s   %s.local", netIP().c_str(), DECK_HOSTNAME);
-  text(buf, SCREEN_W / 2, 94, &fonts::DejaVu12, C_TEXT, TC);
-  text("In Claude Code run:", 12, 118, &fonts::DejaVu12, C_MUTED);
-  rrect(8, 136, 304, 24, 6, C_PANEL);
-  snprintf(buf, sizeof(buf), "/playdeck:pair %s %s", netIP().c_str(), pairingCode());
-  const lgfx::IFont* cf = textWidth(buf, &fonts::DejaVu12) <= 290 ? (const lgfx::IFont*)&fonts::DejaVu12 : &fonts::DejaVu9;
-  textFit(buf, 16, cf == &fonts::DejaVu9 ? 144 : 142, 290, cf, C_TEXT);
-
-  bool ok = isPaired();
-  circle(16, 180, 4, ok ? C_GREEN : C_YELLOW);
-  text(ok ? "Paired" : "Not paired yet", 26, 173, &fonts::DejaVu12, ok ? C_GREEN : C_YELLOW);
-
-  // Pet zone x 248..303, y 162..205 (hints start at y 212)
+// Pet on the pairing and status screens: zone x 248..303, y 162..205 (hints start at y 212)
+static void cornerPet(PetMood mood) {
   uint32_t t;
   currentMood(ST_IDLE, t);
-  PetPose pose = petPose(ok ? MOOD_HAPPY : MOOD_IDLE, deckMillis());
+  PetPose pose = petPose(mood, deckMillis());
   pose.spark = SPARK_NONE;  // no room for steam under the text above
   petDraw(248, 162, 4, pose);
+}
 
-  knobHint(12, 212, KNOB_PRESS, "back", C_MUTED);
-  knobHint(84, 212, KNOB_HOLD, "new code", C_MUTED);
-  buttonHint(184, 212, BTN_DEFER, "WiFi setup", C_MUTED);
+static void drawPair() {
+  text("Pair with Claude Code", 12, 10, &fonts::DejaVu18, C_TEXT);
+  text("In Claude Code run:", 12, 42, &fonts::DejaVu12, C_MUTED);
+  rrect(8, 60, 304, 26, 6, C_PANEL);
+  text("/playdeck:setup", 16, 66, &fonts::DejaVu12, C_TEXT);
+
+  if (kbReady()) {
+    text("Plugged in by USB: you don't need the code", SCREEN_W / 2, 98, &fonts::DejaVu12, C_GREEN, TC);
+  } else {
+    text("Pairing code, if it asks", SCREEN_W / 2, 98, &fonts::DejaVu12, C_MUTED, TC);
+  }
+  text(pairingCode(), SCREEN_W / 2, 118, &fonts::DejaVu24, C_ORANGE, TC);
+  char buf[80];
+  snprintf(buf, sizeof(buf), "%s   %s.local", netIP().c_str(), DECK_HOSTNAME);
+  text(buf, 12, 160, &fonts::DejaVu12, C_MUTED);
+  circle(16, 188, 4, C_YELLOW);
+  text(oldCodeSeen() ? "A computer has an old code" : "Waiting for your computer", 26, 181,
+       &fonts::DejaVu12, C_YELLOW);
+
+  cornerPet(MOOD_IDLE);
+  buttonHint(12, 212, BTN_DEFER, "WiFi setup", C_MUTED);
+}
+
+// ---------------------------------------------------------------------------
+// Status: what is connected right now (hold the knob for 3 seconds)
+//   title y 10 | facts y 40..121 (4 rows of 22) | message y 132..147 | code y 162..200 |
+//   hints y 212..232
+// ---------------------------------------------------------------------------
+static void statusRow(int row, uint16_t dot, const char* label, const char* value) {
+  int y = 40 + row * 22;
+  circle(16, y + 7, 4, dot);
+  text(label, 28, y, &fonts::DejaVu12, C_MUTED);
+  textFit(value, 108, y, 200, &fonts::DejaVu12, C_TEXT);
+}
+
+enum TestResult : uint8_t { TEST_NONE, TEST_WAITING, TEST_OK, TEST_OLD_CODE, TEST_NO_ANSWER };
+
+// An open Claude Code session calls the deck every few seconds, so a test only has to
+// watch for the next signed request.
+static TestResult testResult(uint32_t& ms) {
+  if (!testStart) return TEST_NONE;
+  uint32_t heard = computerHeardMs();
+  ms = heard - testStart;
+  if (heard && (int32_t)ms > 0) return TEST_OK;
+  if (oldCodeMs() && (int32_t)(oldCodeMs() - testStart) > 0) return TEST_OLD_CODE;
+  return deckMillis() - testStart < TEST_MS ? TEST_WAITING : TEST_NO_ANSWER;
+}
+
+static uint32_t testHeardMs = 0;  // the answer's time, kept while later requests come in
+
+static void drawStatus() {
+  char buf[80], ago[16];
+  uint32_t now = deckMillis();
+  text("Status", 12, 10, &fonts::DejaVu18, C_TEXT);
+  text(FW_VERSION, 308, 14, &fonts::DejaVu12, C_FAINT, TR);
+
+  uint32_t heard = computerHeardMs();
+  int n = sessionCount();
+  if (heard) {
+    fmtDuration(now - heard, ago, sizeof(ago));
+    snprintf(buf, sizeof(buf), "heard %s ago", ago);
+  }
+  bool live = heard && now - heard < 20000;
+  // Silence is normal with no session open
+  statusRow(0, live ? C_GREEN : n ? C_YELLOW : C_FAINT, "Computer", heard ? buf : "not heard since start");
+  if (n) snprintf(buf, sizeof(buf), "%d session%s", n, n == 1 ? "" : "s");
+  statusRow(1, n ? C_GREEN : C_FAINT, "Claude", n ? buf : "no open sessions");
+  snprintf(buf, sizeof(buf), "%s  %s", netIP().c_str(), netSSID());
+  statusRow(2, C_GREEN, "WiFi", buf);
+  statusRow(3, kbReady() ? C_GREEN : C_FAINT, "USB", kbReady() ? "connected" : "off (talk and stop need it)");
+
+  const char* msg = nullptr;
+  uint16_t mc = C_MUTED;
+  uint32_t ms = 0;
+  TestResult test = testHeardMs ? TEST_OK : testResult(ms);
+  if (testHeardMs) ms = testHeardMs;
+  if ((int32_t)(newCodeUntil - now) > 0) {
+    msg = "Hold again: new code, disconnects all";
+    mc = C_RED;
+  } else if (test == TEST_WAITING) {
+    msg = "Testing...";
+  } else if (test == TEST_OK && ms > TEST_MS) {  // heard after the test had given up
+    msg = "Connected";
+    mc = C_GREEN;
+  } else if (test == TEST_OK) {
+    snprintf(buf, sizeof(buf), "Connected: answered in %lu.%lu s", (unsigned long)(ms / 1000), (unsigned long)(ms / 100 % 10));
+    msg = buf;
+    mc = C_GREEN;
+  } else if (test == TEST_OLD_CODE || oldCodeSeen()) {
+    msg = "Old code in use: run /playdeck:setup";
+    mc = C_YELLOW;
+  } else if (test == TEST_NO_ANSWER) {
+    bool busy = false;  // no listener runs while Claude works on a prompt sent from the deck
+    for (const Session& s : sessions) busy |= s.used && (s.state == ST_THINKING || s.state == ST_TOOL);
+    msg = busy ? "Claude is busy: test again later"
+        : n ? "No answer: run /playdeck:setup" : "No answer: is Claude Code open?";
+    mc = C_YELLOW;
+  }
+  if (msg) text(msg, 12, 134, &fonts::DejaVu12, mc);
+
+  text("Pairing code", 12, 162, &fonts::DejaVu9, C_MUTED);
+  text(pairingCode(), 12, 178, &fonts::DejaVu18, C_ORANGE);
+  cornerPet(test == TEST_OK ? MOOD_HAPPY : test == TEST_WAITING ? MOOD_THINKING : MOOD_IDLE);
+
+  buttonHint(12, 212, BTN_SEND, "Test", C_TEXT);
+  knobHint(76, 212, KNOB_PRESS, "back", C_MUTED);
+  knobHint(140, 212, KNOB_HOLD, "new code", C_MUTED);
+  buttonHint(250, 212, BTN_DEFER, "WiFi", C_MUTED);
+}
+
+// ---------------------------------------------------------------------------
+// Ping: a computer says hello. Pet x 118..202, y 40..105 | text y 126..190
+// ---------------------------------------------------------------------------
+bool uiShowPing(const char* from) {
+  if (booting || frontPermission() || kbTalking()) return false;
+  copyStr(pingFrom, sizeof(pingFrom), from);
+  pingUntil = max<uint32_t>(1, deckMillis() + PING_MS);
+  uiDirty = true;
+  return true;
+}
+
+static bool pinging() { return pingUntil && (int32_t)(pingUntil - deckMillis()) > 0; }
+
+static void drawPing() {
+  uint32_t t = deckMillis();
+  PetPose pose = petPose(MOOD_HAPPY, t);
+  pose.arms = (t / 250) % 2 ? ARMS_WAVE : ARMS_UP;
+  pose.spark = SPARK_NONE;
+  petDraw(118, 42, PET_B, pose);
+  text("Hello!", SCREEN_W / 2, 126, &fonts::DejaVu24, C_TEXT, TC);
+  textFit(pingFrom[0] ? pingFrom : "Claude Code", SCREEN_W / 2, 160, 296, &fonts::DejaVu18, C_ORANGE, TC);
+  circle(112, 200, 4, C_GREEN);
+  text("Connected", 124, 193, &fonts::DejaVu12, C_GREEN);
 }
 
 // ---------------------------------------------------------------------------
@@ -1071,7 +1191,9 @@ static View currentView() {
   if (frontPermission()) return V_APPROVAL;
   if (netState() == NET_SETUP) return V_SETUP;
   if (netState() != NET_ONLINE) return V_CONNECTING;
-  if (!isPaired() || screen == SCR_PAIR) return V_PAIR;
+  if (pinging()) return V_PING;
+  if (!isPaired()) return V_PAIR;
+  if (screen == SCR_STATUS) return V_STATUS;
   if (screen == SCR_TASKS) return V_TASKS;
   if (screen == SCR_SEND && focused()) return V_SEND;
   if (screen == SCR_GAME) return V_GAME;
@@ -1086,7 +1208,9 @@ static bool animRect(View v, Rect& r) {
     case V_BOOT:       r = {0, 0, SCREEN_W, SCREEN_H}; return true;
     case V_HOME:       r = {PZ_X, PZ_Y, PZ_W, PZ_H}; return true;
     case V_APPROVAL:   r = {210, 36, 70, 42}; return true;
-    case V_PAIR:       r = {246, 162, 64, 46}; return true;
+    case V_PAIR:
+    case V_STATUS:     r = {246, 162, 64, 46}; return true;
+    case V_PING:       r = {0, 30, SCREEN_W, 84}; return true;
     case V_CLOCK:      r = {110, 72, 190, 64}; return true;
     case V_CONNECTING: r = {LOGO_TX + 30, 28, 90, 54}; return true;
     case V_GAME:       r = {0, 0, SCREEN_W, SCREEN_H}; return true;
@@ -1106,6 +1230,8 @@ static void drawView(View v) {
     case V_CLOCK:      drawClock(); break;
     case V_SEND:       drawSend(); break;
     case V_GAME:       drawGame(); break;
+    case V_STATUS:     drawStatus(); break;
+    case V_PING:       drawPing(); break;
   }
 }
 
@@ -1165,9 +1291,9 @@ const char* uiDebugCommand(const char* line) {
     forcedT = got >= 3 ? n : -1;
     snprintf(result, sizeof(result), "mood %s", m == MOOD_COUNT ? "off" : moodName(m));
   } else if (!strcmp(cmd, "screen")) {
-    static const char* const NAMES[] = {"boot", "approval", "setup", "connecting", "pair", "tasks", "home", "clock", "send", "game"};
+    static const char* const NAMES[] = {"boot", "approval", "setup", "connecting", "pair", "tasks", "home", "clock", "send", "game", "status", "ping"};
     forcedView = -1;
-    for (int i = 1; i < 10; i++) if (!strcmp(arg, NAMES[i])) forcedView = i;
+    for (int i = 1; i < 12; i++) if (!strcmp(arg, NAMES[i])) forcedView = i;
     snprintf(result, sizeof(result), "screen %s", forcedView < 0 ? "auto" : NAMES[forcedView]);
   } else if (!strcmp(cmd, "heap")) {
     snprintf(result, sizeof(result), "free %lu min %lu block %lu", (unsigned long)ESP.getFreeHeap(),
@@ -1195,6 +1321,9 @@ const char* uiDebugCommand(const char* line) {
   } else if (!strcmp(cmd, "knob")) {  // knob +1 / knob -1
     uiHandleInput({IN_KNOB, (int8_t)(atoi(arg) < 0 ? -1 : 1)});
     snprintf(result, sizeof(result), "knob %s", arg);
+  } else if (!strcmp(cmd, "knobhold")) {
+    uiHandleInput({IN_KNOB_LONG, 0});
+    snprintf(result, sizeof(result), "knobhold");
   } else if (!strcmp(cmd, "knobpress")) {
     uiHandleInput({IN_KNOB_PRESS, 0});
     snprintf(result, sizeof(result), "knobpress");
@@ -1276,6 +1405,16 @@ static void endBoot() {
   uiDirty = true;
 }
 
+static void startTest() {
+  testStart = max<uint32_t>(1, deckMillis());
+  testHeardMs = 0;
+}
+
+static void openStatus() {
+  screen = SCR_STATUS;
+  testStart = testHeardMs = newCodeUntil = 0;
+}
+
 void uiHandleInput(const InputEvent& e) {
   // Releases only matter for hold-to-talk, wherever the screen is by then
   if (e.type == IN_BUTTON_UP) {
@@ -1325,15 +1464,21 @@ void uiHandleInput(const InputEvent& e) {
     if (e.type == IN_KNOB_LONG) netStartSetup();
     return;
   }
-  bool onPair = screen == SCR_PAIR || !isPaired();
-  if (onPair && e.type == IN_BUTTON && e.value == BTN_DEFER) {
-    netStartSetup();
+  if (pinging()) { pingUntil = 0; return; }  // any input ends the greeting
+  if (!isPaired()) {  // the pairing screen; it makes way by itself
+    if (e.type == IN_BUTTON && e.value == BTN_DEFER) netStartSetup();
     return;
   }
-
   if (e.type == IN_KNOB_LONG) {
-    if (screen == SCR_PAIR) regeneratePairingCode();
-    else screen = SCR_PAIR;
+    if (screen != SCR_STATUS) {
+      openStatus();
+    } else if ((int32_t)(newCodeUntil - deckMillis()) > 0) {
+      newCodeUntil = 0;
+      screen = SCR_HOME;  // where the deck goes once a computer uses the new code
+      regeneratePairingCode();
+    } else {
+      newCodeUntil = deckMillis() + NEW_CODE_MS;
+    }
     return;
   }
   switch (screen) {
@@ -1386,8 +1531,11 @@ void uiHandleInput(const InputEvent& e) {
       if (e.type == IN_KNOB) taskScroll += e.value;
       if (e.type == IN_KNOB_PRESS) screen = SCR_HOME;
       break;
-    case SCR_PAIR:
-      if (e.type == IN_KNOB_PRESS) screen = SCR_HOME;
+    case SCR_STATUS:
+      newCodeUntil = 0;
+      if (e.type == IN_KNOB_PRESS || (e.type == IN_BUTTON && e.value == BTN_BACK)) screen = SCR_HOME;
+      if (e.type == IN_BUTTON && e.value == BTN_SEND) startTest();
+      if (e.type == IN_BUTTON && e.value == BTN_DEFER) netStartSetup();
       break;
   }
 }
@@ -1446,6 +1594,12 @@ void uiLoop() {
   if (lastCmdTaken != seenCmdTaken) {  // Claude just picked up a command from the deck
     seenCmdTaken = lastCmdTaken;
     react(MOOD_DONE, 1500);
+  }
+
+  uint32_t answered;
+  if (testStart && !testHeardMs && testResult(answered) == TEST_OK) {
+    testHeardMs = answered;
+    uiDirty = true;
   }
 
   View v = currentView();

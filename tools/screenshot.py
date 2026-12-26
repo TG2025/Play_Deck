@@ -9,7 +9,8 @@ as a debug command (see uiDebugCommand in firmware/claude-deck/src/ui.cpp):
     boot [ms]           replay the boot animation, or freeze it at <ms>
     mood <name> [ms]    force a pet mood (idle thinking working attention done error
                         heart denied dizzy sleep happy), optionally frozen at <ms>; "mood off"
-    screen <name>       show approval / setup / connecting / pair / tasks / home / clock; "screen auto"
+    screen <name>       show approval / setup / connecting / pair / tasks / home / clock /
+                        status / ping; "screen auto"
 
 Uses the pairing from ~/.claude/playdeck/config.json (run `playdeck.py pair` first).
 The image is the firmware's own framebuffer, so it is exactly what the panel shows.

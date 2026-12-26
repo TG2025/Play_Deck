@@ -15,6 +15,9 @@ void netStartSetup();            // open the WiFi setup hotspot
 void netRetry();                 // leave setup and try the saved network again (restarts)
 
 const char* pairingCode();       // formatted "ABCD-EFGH-JKLM"
-bool isPaired();                 // a correctly signed request has been seen
+bool isPaired();                 // some computer has used the current code at least once
+uint32_t computerHeardMs();      // deckMillis() of the last correctly signed request (0 = none since boot)
+bool oldCodeSeen();              // a computer tried another pairing code in the last few minutes
+uint32_t oldCodeMs();            // deckMillis() of the last such try (0 = none)
 void regeneratePairingCode();    // invalidates every paired computer
 long deckTzOffset();             // local UTC offset in seconds, as last sent by the helper

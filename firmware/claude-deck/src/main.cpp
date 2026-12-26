@@ -21,10 +21,6 @@
 #include "usb_flash.h"
 #include "game.h"
 
-#ifndef FW_VERSION
-#define FW_VERSION "dev"  // release builds set this from the git tag
-#endif
-
 void setup() {
   Serial.begin(115200);
   uiBegin();      // screen first, so there's something to look at

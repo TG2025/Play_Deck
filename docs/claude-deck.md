@@ -26,7 +26,7 @@ It works on macOS, Linux and Windows and needs Python 3.9 or newer.
 | Part | Where |
 |---|---|
 | Firmware | `firmware/claude-deck/` (PlatformIO project) |
-| Claude Code plugin: hooks, status line, `/playdeck:setup`, `/playdeck:pair` | `plugin/` |
+| Claude Code plugin: hooks, status line, `/playdeck:setup`, `/playdeck:ping`, `/playdeck:pair` | `plugin/` |
 | The helper script Claude Code runs | `plugin/scripts/playdeck.py` |
 | Desktop simulator of the deck, for testing without hardware | `tools/mock_device.py` |
 | Screenshot tool: captures the deck's screen over WiFi | `tools/screenshot.py` |
@@ -43,9 +43,9 @@ It's independent of the Spotify firmware, except that the two share the saved Wi
 2. Scan the QR code with your phone (or join the hotspot by hand). The setup page opens by itself, or go to `192.168.4.1`.
 3. Pick your network, enter its password, then **Save**. The PlayDeck restarts and connects.
 
-To change networks later, press **SKIP** on the pairing screen, or hold the knob for 3 s while it's stuck on "Connecting". If a saved network is just temporarily down, the setup screen retries it after 10 minutes, or immediately when you press the knob.
+To change networks later, press **SKIP** on the pairing or status screen, or hold the knob for 3 s while it's stuck on "Connecting". If a saved network is just temporarily down, the setup screen retries it after 10 minutes, or immediately when you press the knob.
 
-Once it's online, the screen shows a **pairing code** and the device's address. You can bring this screen back at any time by holding the knob for 3 seconds.
+Once it's online, the screen shows a **pairing code** and the device's address. Once a computer is paired, hold the knob for 3 seconds to see the code again, on the status screen.
 
 ## 2. Set up Claude Code
 
@@ -66,11 +66,16 @@ extension (resources/native-binary/claude in its folder under ~/.vscode/extensio
 Then tell me to start a new Claude Code session and run /playdeck:setup.
 ```
 
-`/playdeck:setup` finds the deck, pairs with it, adds the status line and shows a hello on the deck. With the deck plugged into the computer by USB there is nothing to type. Without the cable, Claude asks for the code on the deck's pairing screen. Run it again whenever the deck stops showing your sessions.
+`/playdeck:setup` finds the deck, pairs with it, adds the status line and shows a hello on the deck. With the deck plugged into the computer by USB there is nothing to type. Without the cable, Claude asks for the code on the deck's screen. Run it again whenever the deck stops showing your sessions.
 
 To pair by hand, use `/playdeck:pair ABCD-EFGH-JKLM`, or `/playdeck:pair 192.168.1.42 ABCD-EFGH-JKLM` if the deck isn't found.
 
 **If the deck isn't found**, check that it's on the same WiFi as the computer (guest networks usually separate devices). On a Mac, the app you run Claude Code in also needs System Settings > Privacy & Security > Local Network. In WSL, give the address. On Linux, reading the code over USB needs access to serial ports (`sudo usermod -aG dialout $USER`, then log in again).
+
+### Is it connected?
+
+- **From Claude Code:** `/playdeck:ping` makes Melty wave on the deck, with the name of your project.
+- **From the deck:** hold the knob for 3 seconds to open the **status screen**. It shows when the deck last heard from your computer, how many Claude Code sessions are open, the WiFi network and address, and whether USB is connected. Press **PLAY** to test: the plugin's background helper answers, usually within a few seconds, without using a Claude turn. It needs an open Claude Code session, and it doesn't answer while Claude works on a prompt you sent from the deck.
 
 **If the router gives the deck a new address**, the helper finds it again by its name, `playdeck.local`. **If the deck has a new pairing code** (it was re-flashed or you made a new code), Claude tells you once per session and the status line shows `deck: run /playdeck:setup`.
 
@@ -106,19 +111,24 @@ The buttons have no labels, so the screen shows a small 2x2 pictogram with the b
 | | PLAY, within 30 s of talking | Send the dictated message (presses Return) |
 | | BACK (hold 1 s) | Stop: presses Esc to interrupt Claude |
 | | SKIP | Play Bug Hop (also from the clock screen) |
+| | Knob press | Task list |
+| | Knob hold 3 s | Status screen (from any screen except an approval) |
 | Bug Hop | Any other button / knob press | Jump (beetles: jump over them; moths fly high: stay down) |
 | | BACK | Back (the game pauses; approvals interrupt it) |
-| | Press | Task list |
-| | Hold 3 s | Pairing screen |
 | Task list | Knob / press | Scroll / back |
 | Send to Claude | Knob / press or PLAY | Choose / send |
 | | BACK | Back |
-| Pairing screen | Press / hold 3 s | Back / generate a new code (un-pairs every computer) |
+| Status screen | PLAY | Test the connection |
+| | Knob press or BACK | Back |
+| | SKIP | WiFi setup |
+| | Knob hold 3 s, twice | Make a new pairing code (un-pairs every computer). The first hold only warns; hold again within 5 s |
+| Pairing screen | SKIP | WiFi setup |
+| Hello from `/playdeck:ping` | Any input | Dismiss |
 | | SKIP | WiFi setup |
 | Connecting | Hold 3 s | WiFi setup |
 | WiFi setup | Press | Retry the saved network |
 
-To change which button does what, edit `BTN_ALLOW`, `BTN_ALWAYS`, `BTN_DENY`, `BTN_DEFER`, `BTN_SEND`, `BTN_BACK`, `BTN_TALK`, `BTN_STOP` and `BTN_GAME` in `firmware/claude-deck/src/config.h`. Button presses are ignored for the first 0.7 s an approval is on screen, so a press meant for something else can't approve a command. The first touch after the screen dims only wakes it.
+To change which button does what, edit `BTN_ALLOW`, `BTN_ALWAYS`, `BTN_DENY`, `BTN_DEFER`, `BTN_SEND`, `BTN_BACK`, `BTN_TALK`, `BTN_STOP` and `BTN_GAME` in `firmware/claude-deck/src/config.h`. Button presses are ignored for the first 0.7 s an approval is on screen, so a press meant for something else can't approve a command. The screen dims after 5 minutes without news from Claude or input. The first touch after that only wakes it.
 
 ## How approvals work
 
@@ -164,7 +174,7 @@ Press PLAY on the home screen, choose a prompt with the knob and press it. The p
 - **Claude is busy**: the command waits on the deck and is delivered when the turn ends.
 - **Changed your mind**: open the Send screen again and choose "Cancel the queued command".
 
-How it works: on `SessionStart` and `Stop`, the plugin starts `playdeck.py wait` as an [`asyncRewake`](https://code.claude.com/docs/en/hooks) hook. It runs in the background, asks the deck for a command every second (every 3 s after 10 minutes idle), and when it gets one it exits with code 2, which wakes Claude with the command. It steps aside when you type in the terminal (the next `Stop` starts a new one) and gives up after 23 hours idle. Each request is one small signed HTTP call on your LAN.
+How it works: on `SessionStart` and `Stop`, the plugin starts `playdeck.py wait` as an [`asyncRewake`](https://code.claude.com/docs/en/hooks) hook. It runs in the background, asks the deck for a command every second (every 3 s after 10 minutes idle), and when it gets one it exits with code 2, which wakes Claude with the command. While Claude is busy with something you typed, it takes no commands and only tells the deck every 5 s that the computer is still there; the next `Stop` starts a new one. If the deck restarts, it adds the session again. It ends when Claude Code does, and gives up after 23 hours idle. Each request is one small signed HTTP call on your LAN.
 
 To use your own prompts (up to 8, 63 characters each), add them to `~/.claude/playdeck/config.json`; they're sent to the deck when a session starts:
 
@@ -184,7 +194,7 @@ A project can add its own prompts (up to 8) in `.claude/playdeck.json` at the re
 - Approvals can only come from the physical buttons. There is no network endpoint that approves.
 - Traffic is plain HTTP, so someone on the same network can read the commands being approved and the status text. They can't change them. Use a trusted network.
 - The WiFi setup hotspot uses WPA2 with a random password shown only on the screen, and the setup page escapes network names.
-- The pairing code is stored at `~/.claude/playdeck/config.json` (mode 600) on the computer and in NVS on the device. A new code (hold the knob on the pairing screen) un-pairs everything.
+- The pairing code is stored at `~/.claude/playdeck/config.json` (mode 600) on the computer and in NVS on the device. A new code (hold the knob twice on the status screen) un-pairs everything.
 
 ## Developing without hardware
 
@@ -206,7 +216,7 @@ The same commands work over USB serial (`pio device monitor`, type `mood dizzy`)
 
 The development build adds more debug commands that act on the deck (simulated button presses, a frozen clock, a mode that ignores real sessions and mutes the keyboard), for scripted tests and screen captures. Flash it with `pio run -e claude_deck_dev -t upload`, and the normal build (`pio run -t upload`) when you're done.
 
-Serial also has `pair`, which prints the deck's address and pairing code (for example `pair 192.168.0.184 ABCD-EFGH-JKLM (playdeck.local)`), so you can pair without opening the pairing screen. It works only over USB, never through `/api/debug`, because the pairing code is the key that signs every request.
+Serial also has `pair`, which prints the deck's address and pairing code (for example `pair 192.168.0.184 ABCD-EFGH-JKLM (playdeck.local)`), so you can pair without opening the status screen. It works only over USB, never through `/api/debug`, because the pairing code is the key that signs every request.
 
 Set `PLAYDECK_DEBUG=1` (or `"debug": true` in the config) to save the raw JSON Claude Code sends to each hook and the status line in `~/.claude/playdeck/debug-*.json`. Errors in the helper are logged to `~/.claude/playdeck/error.log` and never affect Claude Code.
 
@@ -216,14 +226,14 @@ Set `PLAYDECK_DEBUG=1` (or `"debug": true` in the config) to save the raw JSON C
 
 | Endpoint | Body | Reply |
 |---|---|---|
-| `/api/ping` | `{}` | `{"ok":true}` |
+| `/api/ping` | optional `sid` (keeps that session listed), `show: true` with `proj` (Melty waves) | `{"ok":true,"v":1,"fw":"1.0.0","sessions":1}`, with `show` also `shown`: false during an approval, dictation or the boot animation |
 | `/api/event` | `sid, ts, proj, ui (vscode/cli), st (idle/thinking/tool/waiting/done/error/end), txt` | `{"ok":true}` |
 | `/api/tasks` | `sid, ts, done, total, items: [[text, "c"/"a"/"p"], ...]` (max 12) | `{"ok":true}` |
 | `/api/status` | `sid, model, ctx, ctxk, cost, h5, h5r, d7, d7r` (`ctxk` = context tokens in thousands when the % isn't known; `*r` = seconds until reset) | `{"ok":true}` |
 | `/api/perm` | `sid, proj, tool, detail, timeout, always` (`true` = offer Allow for session) | `{"id":N}` (`0` = busy) |
 | `/api/perm/poll` | `id` | `{"decision":"pending"/"allow"/"always"/"deny"/"defer"/"gone"}` |
 | `/api/perm/cancel` | `id` | `{"ok":true}` |
-| `/api/cmd/take` | `sid` | `{"cmd":"..."}` or `{"cmd":null}`; taking clears it |
+| `/api/cmd/take` | `sid` | `{"cmd":"..."}` or `{"cmd":null}`; taking clears it. `"known":false` if the deck doesn't have that session (it restarted) |
 | `/api/prompts` | `items: [text, ...]` (max 8), optional `keys: {vscode, cli}` (voice keys); with `sid`: that session's project prompts | `{"ok":true}` |
 | `/api/debug` | `cmd` (`boot [ms]`, `mood <name> [ms]`, `screen <name>`, `queue <#>`, `heap`, `talkview`, `jump`) | `{"result":"..."}` |
 | `/api/shot` | `{}` | raw 320x240 RGB565 (big-endian), unsigned |
