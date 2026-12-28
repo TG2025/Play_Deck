@@ -387,7 +387,7 @@ class Gauges(Case):
 
     def test_plan_limits_are_refreshed_by_claude_code(self):
         self.claude_saw(10, 1, age=600)
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_EXECPATH": "/x/claude"}), \
+        with mock.patch.object(self.pd, "find_claude", return_value="/x/claude"), \
                 mock.patch.object(self.pd.subprocess, "run", side_effect=lambda *a, **k: self.claude_saw(90, 1)) as run:
             self.pd.push_limits(self.base)
             self.pd.push_limits(self.base)  # fresh enough: doesn't ask again
@@ -397,8 +397,20 @@ class Gauges(Case):
         self.assertAlmostEqual(self.sent()[0]["h5r"], 3600, delta=5)
         self.assertNotIn("d7r", self.sent()[0])
 
+    def test_finds_claude_when_only_an_editor_has_it(self):
+        """Hooks get no CLAUDE_CODE_EXECPATH, and VS Code doesn't put claude on PATH."""
+        name = "claude.exe" if sys.platform == "win32" else "claude"
+        folder = os.path.join(self.home, ".vscode", "extensions", "anthropic.claude-code-2.1.358-x", "resources",
+                              "native-binary")
+        os.makedirs(folder)
+        with open(os.path.join(folder, name), "w"):
+            pass
+        with mock.patch.dict(os.environ), mock.patch.object(self.pd.shutil, "which", return_value=None):
+            os.environ.pop("CLAUDE_CODE_EXECPATH", None)
+            self.assertEqual(self.pd.find_claude(), os.path.join(folder, name))
+
     def test_no_plan_limits_with_an_api_key(self):
-        with mock.patch.dict(os.environ, {"CLAUDE_CODE_EXECPATH": "/x/claude"}), \
+        with mock.patch.object(self.pd, "find_claude", return_value="/x/claude"), \
                 mock.patch.object(self.pd.subprocess, "run"):
             self.pd.push_limits(self.base)
         self.assertEqual(self.sent(), [])

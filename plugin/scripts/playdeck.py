@@ -1044,10 +1044,31 @@ def cached_limits():
         return None, {}
 
 
+def find_claude():
+    """Path of Claude Code. Hooks aren't told it, and with only VS Code it isn't on PATH."""
+    parent = ""
+    try:  # it started this hook
+        if sys.platform.startswith("linux"):
+            parent = os.readlink("/proc/%d/exe" % os.getppid())
+        elif sys.platform != "win32":
+            parent = subprocess.run(["ps", "-o", "comm=", "-p", str(os.getppid())], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, timeout=5).stdout.decode("utf-8", "replace").strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if os.path.basename(parent) == "claude" and os.path.isfile(parent):
+        return parent
+    found = os.environ.get("CLAUDE_CODE_EXECPATH") or shutil.which("claude")
+    if found:
+        return found
+    in_editors = glob.glob(os.path.join(HOME, ".*", "extensions", "anthropic.claude-code-*", "resources",
+                                        "native-binary", "claude.exe" if sys.platform == "win32" else "claude"))
+    return max(in_editors, key=mtime) if in_editors else None
+
+
 def push_limits(base):
     age, _ = cached_limits()
     if age is None or age > 60:
-        claude = os.environ.get("CLAUDE_CODE_EXECPATH") or shutil.which("claude")
+        claude = find_claude()
         if not claude:
             return
         try:
