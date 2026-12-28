@@ -541,6 +541,16 @@ def update_tasks(sid, base, tool, inp, resp):
 # ---------------------------------------------------------------------------
 # Hooks
 # ---------------------------------------------------------------------------
+def foreign_host(data):
+    """True when another assistant runs these hooks. Grok Build (Cursor) and Copilot load Claude
+    Code's hooks too, and would show up on the deck as Claude. Their variables can also reach a
+    real Claude Code started in their terminal, but only Claude Code sets its own entrypoint."""
+    if data.get("cursor_version"):
+        return True
+    return (not os.environ.get("CLAUDE_CODE_ENTRYPOINT")
+            and any(os.environ.get(v) for v in ("CURSOR_VERSION", "GROK_SESSION_ID", "COPILOT_PLUGIN_ROOT")))
+
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -677,6 +687,8 @@ def wait_for_decision(cfg, pid, timeout):
 
 
 def handle_hook(data):
+    if foreign_host(data):
+        return
     name = data.get("hook_event_name", "")
     debug_dump("hook-" + name, data)
     base = base_fields(data)
@@ -846,7 +858,7 @@ def cmd_wait(_args):
     data = read_stdin_json()
     if data.get("stop_hook_active"):
         return  # Claude is continuing on its own; the next Stop starts a waiter
-    if not load_config() or one_off_run():
+    if not load_config() or foreign_host(data) or one_off_run():
         return
     base = base_fields(data)
     sid = base["sid"]

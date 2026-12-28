@@ -366,6 +366,29 @@ class Approvals(Case):
         self.assertEqual((self.printed, mock_device.permissions, self.notes()), ([], {}, []))
 
 
+class ForeignHosts(Case):
+    """Other assistants load Claude Code's hooks as well; those sessions aren't Claude's."""
+
+    def sent(self, env, **data):
+        self.pd.pair_with(self.host, CODE)
+        mock_device.log_lines.clear()
+        with mock.patch.dict(os.environ, env):
+            if "CLAUDE_CODE_ENTRYPOINT" not in env:
+                os.environ.pop("CLAUDE_CODE_ENTRYPOINT")
+            self.run_cmd(self.pd.handle_hook, dict({"hook_event_name": "UserPromptSubmit", "session_id": "f1",
+                                                    "prompt": "hi"}, **data))
+        return len(mock_device.log_lines)
+
+    def test_they_are_ignored(self):
+        for var in ("CURSOR_VERSION", "GROK_SESSION_ID", "COPILOT_PLUGIN_ROOT"):
+            self.assertEqual(self.sent({var: "1"}), 0, var)
+        self.assertEqual(self.sent({"CLAUDE_CODE_ENTRYPOINT": "cli"}, cursor_version="3.1"), 0)
+
+    def test_claude_in_their_terminal_still_counts(self):
+        self.assertEqual(self.sent({"CURSOR_VERSION": "3.1", "CLAUDE_CODE_ENTRYPOINT": "cli"}), 1)
+        self.assertEqual(self.sent({}), 1)
+
+
 class Gauges(Case):
     """Context and plan limits in VS Code, which doesn't run the status line."""
 
