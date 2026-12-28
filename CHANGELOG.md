@@ -18,7 +18,7 @@ First public release.
 
 ## Playdeck AI
 
-### 1.2.0 (unreleased)
+### 1.2.0 (2026-12-28)
 
 An update of the helper on the computer. A deck on 1.1.0 doesn't need new firmware.
 
