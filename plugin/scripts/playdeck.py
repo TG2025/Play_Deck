@@ -551,7 +551,10 @@ def base_fields(data):
     # ts doubles as the deck's clock source; tz is the local UTC offset in seconds
     tz = int(time.localtime().tm_gmtoff or 0)
     # The VS Code extension and the terminal use different voice keys (see push_prompts)
-    ui = "vscode" if "vscode" in os.environ.get("CLAUDE_CODE_ENTRYPOINT", "") else "cli"
+    # and the desktop app uses the same one as VS Code. A terminal must never get that key:
+    # outside macOS it's Ctrl+D, which exits Claude Code there.
+    entrypoint = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
+    ui = "vscode" if "vscode" in entrypoint or "desktop" in entrypoint else "cli"
     return {"sid": sid, "ts": now_ms(), "tz": tz, "proj": one_line(proj, 26), "ui": ui}
 
 
