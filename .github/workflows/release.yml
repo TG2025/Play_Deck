@@ -66,11 +66,17 @@ jobs:
           pio run -d "firmware/$NAME" -e "$ENV"
           mkdir dist
           cp "firmware/$NAME/.pio/build/$ENV/firmware.factory.bin" "dist/$FILE"
-          cd dist && sha256sum ./*.bin | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
+          # the helper for computers without Claude Code; install.sh and install.ps1 download it
+          if [ "$NAME" = playdeck-ai ]; then
+            git archive --format=zip -o "dist/playdeck-helper-$VERSION.zip" HEAD:plugin/scripts
+          fi
+          cd dist && sha256sum ./* | sed 's# \./# #' > ../SHA256SUMS.txt && mv ../SHA256SUMS.txt . && cat SHA256SUMS.txt
 
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/*.bin
+          subject-path: |
+            dist/*.bin
+            dist/*.zip
 
       - name: Publish the release
         env:

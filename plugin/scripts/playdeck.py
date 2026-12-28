@@ -1561,13 +1561,17 @@ def cmd_setup(args):
                 if note:
                     print(note)
                 found = find_deck()
-                if found:
+                if sys.stdin and sys.stdin.isatty() and sys.stdout.isatty():
+                    cmd_pair(ask_for_code(found))
+                elif found:
                     print("PlayDeck found at %s. NEEDS CODE: run setup again with the 12-character code from its "
                           "screen (if it's not showing, hold the knob for 3 seconds)." % found)
+                    sys.exit(3)
                 else:
                     print(not_found_help() + " NEEDS ADDRESS AND CODE: run setup again with both.")
-                sys.exit(3)
+                    sys.exit(3)
 
+    refresh_copy(create=True)
     has_claude = bool(os.environ.get("CLAUDE_CODE_ENTRYPOINT") or find_claude())
     if has_claude:
         print(install_statusline()[1])
@@ -1580,6 +1584,19 @@ def cmd_setup(args):
     else:
         print("READY: %sthis computer is paired." % ("the deck showed a hello, and " if shown else ""))
     deck_agents.offer(sys.modules[__name__])
+
+
+def ask_for_code(found):
+    """Setup in a terminal, without Claude to ask for these. Returns the arguments for cmd_pair."""
+    if found:
+        print("PlayDeck found at %s." % found)
+    else:
+        print(not_found_help())
+        found = input("Address on the deck's screen (like 192.168.1.42): ").strip()
+        if not found:
+            sys.exit("Stopped: without the address it can't be paired.")
+    print("Its screen shows a 12-character code. If not, hold the knob for 3 seconds.")
+    return [found, input("Pairing code: ").strip()]
 
 
 def say_hello(cfg):

@@ -207,6 +207,21 @@ class Setup(Case):
         self.assertIn("NEEDS CODE", out.getvalue())
         self.assertIn("READY", self.run_cmd(self.pd.cmd_setup, [self.host, CODE]))
 
+    def test_in_a_terminal_it_asks_by_itself(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+        for found, answers in ((self.host, [CODE]), (None, [self.host, "abcd efgh jklm"])):
+            with self.subTest(found=found), self.usb("", None, ""), \
+                    mock.patch.object(self.pd, "find_deck", return_value=found), \
+                    mock.patch.object(self.pd.deck_agents, "unconnected", return_value=[]), \
+                    mock.patch("builtins.input", side_effect=answers), \
+                    mock.patch.object(sys, "stdin", Terminal()), \
+                    contextlib.redirect_stdout(Terminal()) as out:
+                self.pd.cmd_setup([])
+                self.assertIn("READY", out.getvalue())
+            os.remove(os.path.join(self.state, "config.json"))
+
     def test_plugged_in_but_not_on_wifi(self):
         with self.usb("", CODE, ""), self.assertRaises(SystemExit) as e:
             self.pd.cmd_setup([])
