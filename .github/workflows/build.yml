@@ -52,7 +52,7 @@ jobs:
         with:
           python-version: "3.x"
       - name: Compile
-        run: python -m py_compile plugin/scripts/playdeck.py tools/*.py
+        run: python -m py_compile plugin/scripts/playdeck.py plugin/scripts/deck_agents/*.py tools/*.py
       - name: Check plugin manifests
         run: |
           python -c "import json; [json.load(open(p)) for p in ('.claude-plugin/marketplace.json', 'plugin/.claude-plugin/plugin.json', 'plugin/hooks/hooks.json')]"

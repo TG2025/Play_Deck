@@ -1,4 +1,4 @@
-"""Tests for the Claude Code plugin's helper, against tools/mock_device.py's simulator.
+"""Tests for the computer's side of Playdeck AI, against tools/mock_device.py's simulator.
 
     python3 -m unittest discover tests      (from the repo root; macOS, Linux, Windows)
 """
@@ -28,7 +28,7 @@ CODE, OTHER_CODE = "ABCDEFGHJKLM", "MMMMNNNNPPPP"
 
 def load(name, *path):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, *path))
-    module = importlib.util.module_from_spec(spec)
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
@@ -51,6 +51,8 @@ class Case(unittest.TestCase):
         mock_device.log_lines.clear()
         mock_device.sessions.clear()
         mock_device.permissions.clear()
+        mock_device.pending_cmds.clear()
+        mock_device.agents.clear()
         handler = type("Handler", (mock_device.Handler,), {"code": CODE})
         self.port = self.serve(handler)
         self.host = "127.0.0.1:%d" % self.port

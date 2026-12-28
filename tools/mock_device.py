@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A PlayDeck simulator for developing the Claude Code side without hardware.
+"""A PlayDeck simulator for developing the computer side without hardware.
 
 Implements the same signed HTTP API as firmware/playdeck-ai/src/deck_server.cpp
 and prints what the device would show. Approval requests are answered from
@@ -7,7 +7,9 @@ the keyboard (a = allow, s = allow for session, d = deny, t = terminal), or
 automatically with --auto. Type "send <sid> <text>" to queue a command for a
 session, as if it was picked on the deck's Send screen.
 
-    python3 tools/mock_device.py [--port 8765] [--code ABCDEFGHJKLM] [--auto allow|always|deny|defer]
+    python3 tools/mock_device.py [--port 8765] [--code ABCDEFGHJKLM] [--auto allow|always|deny|defer] [--v1]
+
+--v1 acts like firmware 1.0, which only knows Claude Code.
 
 Then pair the helper with it:
     python3 plugin/scripts/playdeck.py pair 127.0.0.1:8765 <code>
@@ -31,7 +33,9 @@ next_id = [1]
 pending_cmds = {}  # sid -> command queued on the "deck"
 seen_nonces = set()
 sessions = set()    # sids the "deck" shows
+agents = {}         # id -> what /api/agents said
 log_lines = []     # everything received, for tests
+V2_PATHS = ("/api/agents", "/api/cmd/poll")
 
 
 def out(msg):
@@ -41,6 +45,7 @@ def out(msg):
 class Handler(BaseHTTPRequestHandler):
     code = ""
     auto = None
+    v1 = False
 
     def log_message(self, *args):
         pass
@@ -74,6 +79,8 @@ class Handler(BaseHTTPRequestHandler):
         if not (16 <= len(nonce) <= 64) or not hmac.compare_digest(expect, sig) or replay:
             out("REJECTED unsigned/bad request to %s" % self.path)
             return self._send(401, {"error": "unauthorized"})
+        if self.v1 and self.path in V2_PATHS:
+            return self._send(404, {"error": "not found"})
         req = json.loads(body or "{}")
         with lock:
             log_lines.append({"path": self.path, "req": req})
@@ -84,20 +91,21 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/ping":
             if req.get("show"):
                 out("HELLO from %s" % req.get("proj"))
-            return dict({"ok": True, "v": 1, "fw": "mock", "sessions": len(sessions)},
+            return dict({"ok": True, "v": 1 if self.v1 else 2, "fw": "mock", "sessions": len(sessions)},
                         **({"shown": True} if req.get("show") else {}))
         if p == "/api/event":
             (sessions.discard if req.get("st") == "end" else sessions.add)(req.get("sid"))
-            out("[%s] %-8s %s" % (req.get("proj"), req.get("st", "").upper(), req.get("txt", "")))
+            out("[%s%s] %-8s %s" % (req["agent"] + " " if "agent" in req else "", req.get("proj"), req.get("st", "").upper(), req.get("txt", "")))
             return {"ok": True}
         if p == "/api/tasks":
             items = " | ".join("%s%s" % ({"c": "[x] ", "a": "[>] "}.get(s, "[ ] "), t) for t, s in req.get("items", []))
             out("[%s] TASKS %s/%s  %s" % (req.get("proj"), req.get("done"), req.get("total"), items))
             return {"ok": True}
         if p == "/api/status":
-            out("[%s] STATUS model=%s ctx=%s%% cost=$%s 5h=%s%% (resets in %ss) 7d=%s%%" % (
+            out("[%s] STATUS model=%s ctx=%s%% cost=$%s 5h=%s%% (resets in %ss) 7d=%s%%%s" % (
                 req.get("proj"), req.get("model"), req.get("ctx"), req.get("cost"),
-                req.get("h5"), req.get("h5r"), req.get("d7")))
+                req.get("h5"), req.get("h5r"), req.get("d7"),
+                "".join(" %s=%s%%" % (req.get("l%dn" % i), req["l%d" % i]) for i in (1, 2) if "l%d" % i in req)))
             return {"ok": True}
         if p == "/api/perm":
             with lock:
@@ -134,6 +142,17 @@ class Handler(BaseHTTPRequestHandler):
             if cmd:
                 out("[%s] command taken: %s" % (req.get("sid"), cmd))
             return {"cmd": cmd} if req.get("sid") in sessions else {"cmd": cmd, "known": False}
+        if p == "/api/cmd/poll":
+            with lock:
+                cmds = {sid: pending_cmds.pop(sid) for sid in req.get("sids", []) if sid in pending_cmds}
+            for sid, cmd in cmds.items():
+                out("[%s] command taken: %s" % (sid, cmd))
+            return {"cmds": cmds, "unknown": [s for s in req.get("sids", []) if s not in sessions]}
+        if p == "/api/agents":
+            for a in req.get("agents", []):
+                agents[a.get("id")] = a
+                out("assistant %s: %s" % (a.get("name"), "connected" if a.get("on") else "not connected"))
+            return {"ok": True}
         if p == "/api/prompts":
             out("prompts: %s" % " | ".join(req.get("items", [])))
             return {"ok": True}
@@ -152,9 +171,11 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--code", default="".join(secrets.choice(ALPHABET) for _ in range(12)))
     ap.add_argument("--auto", choices=["allow", "always", "deny", "defer"])
+    ap.add_argument("--v1", action="store_true")
     args = ap.parse_args()
     Handler.code = args.code.replace("-", "").upper()
     Handler.auto = args.auto
+    Handler.v1 = args.v1
     c = Handler.code
     out("Mock PlayDeck on 127.0.0.1:%d  pairing code %s-%s-%s" % (args.port, c[:4], c[4:8], c[8:]))
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
