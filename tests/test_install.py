@@ -82,10 +82,21 @@ class Install(Case):
         for code, out in self.run_all(self.host, CODE):
             self.assertEqual(code, 0, out)
             self.assertIn("helper 9.8.7", out)
-            self.assertIn("READY", out)
-            for f in self.pd.deck_agents.files() + ["playdeck.py", "run.sh", "run.ps1", "config.json"]:
-                self.assertTrue(os.path.exists(os.path.join(self.state, *f.split("/"))), f)
+            self.assertIn("PAIRED", out)
+            self.assertTrue(os.path.exists(os.path.join(self.state, "config.json")))
+            for f in self.pd.deck_agents.files() + ["playdeck.py", "run.sh", "run.ps1"]:
+                self.assertTrue(os.path.exists(os.path.join(self.pd.HELPER_DIR, *f.split("/"))), f)
             self.assertIn("/api/ping", self.paths())
+
+    def test_connects_the_assistant_named(self):
+        for code, out in self.run_all("codex", self.host, CODE):
+            self.assertEqual(code, 0, out)
+            self.assertIn("Codex: connected.", out)
+            self.assertIn("READY", out)
+            hooks = os.path.join(self.home, ".codex", "hooks.json")
+            with open(hooks, encoding="utf-8") as f:
+                self.assertIn("hook --agent codex", f.read())
+            os.remove(hooks)
 
     def test_a_damaged_download_installs_nothing(self):
         with open(self.zip, "ab") as f:

@@ -1,6 +1,6 @@
 ---
 description: Set up a PlayDeck with Claude Code, or reconnect one that stopped working
-argument-hint: "[<pairing-code>]"
+argument-hint: "[codex|copilot|opencode] [<pairing-code>]"
 allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" *), PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/run.ps1" *)
 ---
 
@@ -20,7 +20,9 @@ Then act on its output:
 - **Python not found** (exit code 127): the plugin needs Python 3.9 or newer. macOS: `xcode-select --install`. Windows: `winget install Python.Python.3.13`. Linux: the distribution's `python3` package. Offer to run it, then run setup again.
 - **Anything else**: tell the user what it said.
 
-- **`ALSO ON THIS COMPUTER`** (after `READY`): other coding assistants can use the deck too. Ask the user whether to connect them, and if so run the same command with `connect <names>` instead of `setup`. It adds the deck to those assistants' own settings. Pass on what it prints, such as the one-time trust question in Codex.
+- **`ALSO ON THIS COMPUTER, NOT CONNECTED`** (after `READY`): other coding assistants can use the deck too, but each has its own hooks, which this plugin doesn't add. Tell the user which ones aren't connected and ask whether to connect them. If so, run the same command with `connect <names>` instead of `setup`. Pass on what it prints, above all the restart and the one-time trust step in Codex: without those, nothing shows.
+
+If the user asks for one of those assistants, never answer that it's already installed because this plugin is. Run the same command with `agents` to see each one's state.
 
 When it's ready, tell the user in a few lines:
 

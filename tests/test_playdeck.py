@@ -502,6 +502,20 @@ class Settings(Case):
         with open(copy, encoding="utf-8") as f:
             self.assertIn("PlayDeck helper", f.read())
 
+    def test_a_newer_copy_stays(self):
+        self.pd.refresh_copy(create=True)
+        copy = os.path.join(self.pd.HELPER_DIR, "playdeck.py")
+        newer = 'VERSION = "0.10.0"\n'
+        with open(copy, "w", encoding="utf-8") as f:
+            f.write(newer)
+        self.pd.refresh_copy(create=True)
+        with open(copy, encoding="utf-8") as f:
+            self.assertEqual(f.read(), newer)
+
+    def test_the_version_is_the_plugins(self):
+        with open(os.path.join(PLUGIN, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["version"], self.pd.VERSION)
+
 
 class RealCommands(Case):
     """What Claude Code runs, through every shell this computer has."""

@@ -589,10 +589,48 @@ class Connecting(Case):
         self.write("{}")
         with mock.patch.object(self.pd.time, "sleep"):
             out = self.run_cmd(self.pd.cmd_setup, [])
-        self.assertIn("ALSO ON THIS COMPUTER: Codex", out)
+        self.assertIn("ALSO ON THIS COMPUTER, NOT CONNECTED: Codex", out)
         self.connect("codex")
         with mock.patch.object(self.pd.time, "sleep"):
             self.assertNotIn("ALSO", self.run_cmd(self.pd.cmd_setup, []))
+
+    def test_with_claude_set_up_the_others_still_connect(self):
+        """Claude Code's plugin and pairing don't cover the others: each has its own hooks."""
+        copilot = self.agents.copilot
+        self.write("{}")
+        os.makedirs(copilot.home())
+        with mock.patch.object(self.pd.time, "sleep"):
+            self.assertIn("READY", self.run_cmd(self.pd.cmd_setup, []))
+            with mock.patch.dict(os.environ):
+                os.environ.pop("CLAUDE_CODE_ENTRYPOINT", None)  # now from Codex, or a terminal
+                with mock.patch.object(self.pd, "claude_connected", return_value=True):
+                    table = self.run_cmd(self.pd.deck_agents.cmd_agents, self.pd, [])
+                    out = self.run_cmd(self.pd.cmd_setup, ["codex", "Copilot"])
+                    after = self.run_cmd(self.pd.deck_agents.cmd_agents, self.pd, [])
+        self.assertRegex(table, r"claude +Claude Code +connected\n")
+        self.assertRegex(table, r"codex +Codex +NOT connected\n")
+        self.assertIn("connect codex copilot", table)
+        self.assertIn("Already paired", out)
+        self.assertIn("Codex: connected.", out)
+        self.assertIn("Copilot: connected.", out)
+        self.assertNotIn("Claude Code sessions", out)
+        self.assertTrue(self.codex.connected(self.pd) and copilot.connected(self.pd))
+        self.assertRegex(after, r"codex +Codex +connected, but nothing heard")
+        with mock.patch.object(self.pd, "read_stdin_json", return_value=recorded("codex", "plan.jsonl")[1]), \
+                mock.patch.object(self.agents, "start_listener"):
+            self.agents.run(self.pd, "hook", "codex")
+        self.assertRegex(self.run_cmd(self.pd.deck_agents.cmd_agents, self.pd, []), r"codex +Codex +connected\n")
+
+    def test_an_older_plugin_does_not_break_the_others(self):
+        """Up to 0.3.1, Claude Code's plugin puts its own playdeck.py in STATE_DIR at every start."""
+        self.connect("codex")
+        old = os.path.join(self.state, "playdeck.py")
+        with open(old, "w", encoding="utf-8") as f:
+            f.write("raise SystemExit('knows only Claude Code')")
+        self.assertIn(self.pd.HELPER_DIR.replace("\\", "/"), self.agents.runner_command(self.pd, self.codex).replace("\\", "/"))
+        r = subprocess.run([sys.executable, os.path.join(self.pd.HELPER_DIR, "playdeck.py"), "agents"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        self.assertIn(b"nothing heard", r.stdout)
 
     def test_own_keys_reach_the_deck(self):
         self.pd.save_config(dict(self.pd.load_config(), agents={"codex": {"keys": {"cli": {"talk": "tap f5"}}}}))

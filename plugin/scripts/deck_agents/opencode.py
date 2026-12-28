@@ -28,6 +28,7 @@ import deck_agents
 
 ID, NAME, COLOR = "opencode", "OpenCode", "B0D060"
 KEYS = {"cli": {"talk": "", "stop": "tap esc x2"}, "vscode": {"talk": "", "stop": "tap esc x2"}}
+FIRST_STEPS = "It shows on the deck from your next prompt; if not, run: opencode service restart"
 PERMISSION_TIMEOUT_S = 120
 IDLE_END_S = 30 * 60
 STUB = """// Shows OpenCode on a PlayDeck. Added by `playdeck.py connect opencode`; remove it with
@@ -71,7 +72,7 @@ def version():
 def connect(pd):
     if (version() or 2) < 2:
         raise deck_agents.CantConnect("It needs OpenCode 2 or newer; plugins work differently in version 1.")
-    target = os.path.join(pd.STATE_DIR, "deck_agents", "opencode_plugin.js").replace("\\", "/")
+    target = os.path.join(pd.HELPER_DIR, "deck_agents", "opencode_plugin.js").replace("\\", "/")
     if sys.platform == "win32":
         target = "file:///" + target.replace(" ", "%20")
     text = STUB % json.dumps(target)
@@ -84,7 +85,7 @@ def connect(pd):
     os.makedirs(os.path.dirname(plugin_path()), exist_ok=True)
     with open(plugin_path(), "w", encoding="utf-8") as f:
         f.write(text)
-    return "connected. It shows on the deck from your next prompt; if not, run: opencode service restart"
+    return "connected."
 
 
 def disconnect(pd):

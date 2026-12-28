@@ -1,12 +1,14 @@
 #!/bin/sh
-# Connects a PlayDeck running Playdeck AI to this computer's coding assistants, without
-# Claude Code. (With Claude Code, install the plugin instead: see docs/playdeck-ai.md.)
+# Connects a PlayDeck running Playdeck AI to Codex, OpenCode or GitHub Copilot. Name the ones
+# to connect, also when the PlayDeck already works with Claude Code or another assistant: each
+# has its own hooks. (For Claude Code itself, install the plugin: see docs/playdeck-ai.md.)
 #
-#   curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh -s -- codex
 #
 # Downloads the helper of the newest Playdeck AI release, checks its checksum and runs its
 # setup, which copies it to ~/.claude/playdeck. Run it again to update.
-# PLAYDECK_VERSION=1.1.0 picks a release. Arguments go to setup: [address] [pairing code].
+# PLAYDECK_VERSION=1.1.0 picks a release. Arguments go to setup: [codex] [opencode] [copilot]
+# [address] [pairing code]. Without names, it asks about those it finds.
 # macOS, Linux and Git Bash on Windows; install.ps1 is the same for PowerShell.
 set -eu
 
@@ -74,7 +76,7 @@ zipfile.ZipFile(path).extractall(os.path.join(folder, "helper"))' "$tmp" "$file"
     "$py" "$tmp/helper/playdeck.py" setup "$@"
   fi
   echo
-  echo "To see or change what is connected: sh ~/.claude/playdeck/run.sh agents (or connect, disconnect, setup)"
+  echo "To see or change what is connected: sh ~/.claude/playdeck/helper/run.sh agents (or connect, disconnect, setup)"
 }
 
 main "$@"

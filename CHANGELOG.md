@@ -18,7 +18,7 @@ First public release.
 
 ## Playdeck AI
 
-### 1.1.0 (unreleased)
+### 1.1.0 (2026-12-28)
 
 Works with several coding assistants at once, not only Claude Code. Decks on 1.0.0 keep working with Claude Code and the new plugin.
 
@@ -28,7 +28,8 @@ Works with several coding assistants at once, not only Claude Code. Decks on 1.0
 - Name, colour, plan limits and Stop key per assistant
 - Up to 8 sessions instead of 4. A session that waits for you is never dropped for a new one
 - `connect`, `disconnect` and `agents` commands, and `/playdeck:setup` offers to connect the assistants it finds
-- `install.sh` and `install.ps1` set up the computer without Claude Code
+- `install.sh` and `install.ps1` connect the assistant you name (`... | sh -s -- codex`), with or without Claude Code
+- Every assistant has its own setup, and `agents` shows which are connected and which haven't been heard from yet
 - "Terminal" on the approval screen is now "On computer"
 - The plugin stays quiet when another assistant runs Claude Code's hooks
 
