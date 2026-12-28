@@ -1688,8 +1688,8 @@ def main():
         return
     cmd, args = sys.argv[1], sys.argv[2:]
     here = sys.modules[__name__]
-    if len(args) == 2 and args[0] == "--agent" and cmd in ("hook", "bridge"):
-        return deck_agents.run(here, cmd, args[1])
+    if len(args) >= 2 and args[0] == "--agent" and cmd in ("hook", "bridge"):
+        return deck_agents.run(here, cmd, args[1], args[2:])
     if cmd in ("hook", "statusline"):
         data = read_stdin_json()
         if data.get("hook_event_name") == "PermissionRequest":

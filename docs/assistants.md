@@ -4,20 +4,20 @@ Playdeck AI started as a companion for Claude Code. From firmware 1.1.0 it works
 
 ## What works where
 
-| | Claude Code | Codex | OpenCode |
-|---|---|---|---|
-| Versions | Terminal, VS Code, desktop | Terminal. The desktop app and VS Code extension use the same hooks but haven't been tried yet | OpenCode 2, terminal. The desktop app hasn't been tried yet |
-| Status and time in that state | Yes | Yes | Yes |
-| Approve and deny on the deck | Yes | Yes | Yes |
-| Allow for session | Yes | Yes, for exactly the same command | Yes, for exactly the same request |
-| Task list | Yes | With a setting, see below | With a setting, see below |
-| Context | Yes | Yes | Yes |
-| Plan limits | Yes | Yes, with a ChatGPT plan (not tried with a real one yet) | No; shows the session's cost |
-| Send prompts from the deck | Yes | Yes | Yes |
-| Hold to talk | Yes | No | No |
-| Stop (hold BACK) | Esc | Esc | Esc twice |
+| | Claude Code | Codex | OpenCode | GitHub Copilot |
+|---|---|---|---|---|
+| Versions | Terminal, VS Code, desktop | Terminal. The desktop app and VS Code extension use the same hooks but haven't been tried yet | OpenCode 2, terminal. The desktop app hasn't been tried yet | Copilot CLI. VS Code and the desktop app haven't been tried yet |
+| Status and time in that state | Yes | Yes | Yes | Yes |
+| Approve and deny on the deck | Yes | Yes | Yes | No, the deck shows when it asks ([why](#github-copilot)) |
+| Allow for session | Yes | Yes, for exactly the same command | Yes, for exactly the same request | No |
+| Task list | Yes | With a setting, see below | With a setting, see below | Yes |
+| Context | Yes | Yes | Yes | Yes |
+| Plan limits | Yes | Yes, with a ChatGPT plan (not tried with a real one yet) | No; shows the session's cost | No |
+| Send prompts from the deck | Yes | Yes | Yes | No |
+| Hold to talk | Yes | No | No | No |
+| Stop (hold BACK) | Esc | Esc | Esc twice | Ctrl+C |
 
-GitHub Copilot, Grok Build (Cursor's assistant), Antigravity and Gemini CLI are planned. The deck already knows their names and colours, so they will only need an update of the helper on the computer.
+Grok Build (Cursor's assistant), Antigravity and Gemini CLI are planned. The deck already knows their names and colours, so they will only need an update of the helper on the computer.
 
 ## Connect them
 
@@ -50,7 +50,7 @@ The helper and the pairing live in `~/.claude/playdeck` for every assistant, whe
 
 - **Press BACK** on the home or clock screen to open the switcher. Turn the knob to choose an assistant, or "All", and press it. The deck remembers the choice. (Holding BACK for a second is still Stop.)
 - **Turning the knob** on the home screen goes through the sessions of the chosen assistant, or everyone's under "All".
-- **Approvals come up from every assistant**, whichever you chose. The screen says who is asking.
+- **Approvals come up from every assistant that allows it**, whichever you chose. The screen says who is asking.
 - When another assistant waits for you, the home screen says so, for example "Codex waits".
 - Each assistant has its own colour, plan limits and Stop key.
 
@@ -76,6 +76,14 @@ Connecting adds one small file, `~/.config/opencode/plugins/playdeck.js`, which 
 - **Approvals** show in OpenCode and on the deck at the same time. The first answer counts.
 - **Task list:** needs `"experimental": {"todo": true}` in OpenCode's settings.
 - **Cost** shows only for models that cost something.
+
+## GitHub Copilot
+
+Connecting adds one file, `~/.copilot/hooks/playdeck.json`. New sessions show from their first prompt.
+
+- **You approve in Copilot, not on the deck.** The deck shows "Needs you" with the command. Copilot does let a hook approve, but that approval also overrides your own `--deny-tool` rules (checked with Copilot CLI 1.0.129), and the hook runs for every tool, even those you already allowed. A button on the deck shouldn't be able to run something you've forbidden.
+- **Sending prompts** isn't possible: Copilot has no way to take one from outside.
+- **After an interrupt**, the deck shows it within a few seconds.
 
 ## Settings
 

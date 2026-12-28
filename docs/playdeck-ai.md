@@ -1,6 +1,6 @@
 # Playdeck AI
 
-This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code) and other coding assistants. This guide describes it with Claude Code. **For Codex and OpenCode, or without Claude Code, see [Playdeck AI with other coding assistants](assistants.md)**; one deck can show all of them.
+This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code) and other coding assistants. This guide describes it with Claude Code. **For Codex, OpenCode and GitHub Copilot, or without Claude Code, see [Playdeck AI with other coding assistants](assistants.md)**; one deck can show all of them.
 
 - **Live status**: thinking / working / needs you / done, the current tool (`$ npm test`, `Editing ui.cpp`), and time in that state
 - **Task progress**: Claude's to-do list as a progress bar plus a scrollable list

@@ -22,26 +22,30 @@ import subprocess
 import sys
 import time
 
-from . import codex, opencode
+from . import codex, copilot, opencode
 
-ALL = {m.ID: m for m in (codex, opencode)}
+ALL = {m.ID: m for m in (codex, opencode, copilot)}
 PROTOCOL = 2
 
 
 def files():
     """What refresh_copy copies, relative to playdeck.py."""
-    return ["deck_agents/" + f for f in ("__init__.py", "codex.py", "opencode.py", "opencode_plugin.js")]
+    return ["deck_agents/" + f for f in ("__init__.py", "codex.py", "copilot.py", "opencode.py", "opencode_plugin.js")]
 
 
-def run(pd, cmd, name):
-    """playdeck.py hook|bridge --agent <name>. Must never break the assistant that started it."""
+def run(pd, cmd, name, rest=()):
+    """playdeck.py hook|bridge --agent <name> [--input <file>, deleted here]. Must never break the assistant that started it."""
     agent = ALL.get(name)
     if not agent:
         return
     try:
         if cmd == "bridge":
             return agent.bridge(pd)
-        data = pd.read_stdin_json()
+        if list(rest[:1]) == ["--input"] and len(rest) == 2:
+            data = pd.read_json(rest[1], {})
+            pd.remove(rest[1])
+        else:
+            data = pd.read_stdin_json()
         if data.get("hook_event_name") == "PermissionRequest":
             signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # see main() in playdeck.py
         agent.handle_hook(pd, data)
