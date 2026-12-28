@@ -284,10 +284,10 @@ def handle_hook(pd, data):
         step["request"] = data.get("tool_input") if isinstance(data.get("tool_input"), dict) else {}
     if name == "PreToolUse" and step.get("tool_name") == "request_user_input":
         return pd.event(base, "waiting", "Question waiting in Codex")
-    pd.handle_event(step, base, sys.modules[__name__])
     if name == "SessionEnd":
-        deck_agents.forget(pd, base["sid"])
-    else:
+        deck_agents.forget(pd, base["sid"])  # first, or the listener would show it again
+    pd.handle_event(step, base, sys.modules[__name__])
+    if name != "SessionEnd":
         deck_agents.start_listener(pd)
 
 

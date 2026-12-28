@@ -224,7 +224,8 @@ def listen(pd, poll_s=1.0):
             pd.remove(path)
             return
         try:
-            poll(pd, cfg, sessions, lambda sid, text: ALL[sessions[sid]["agent"]].deliver(pd, sessions[sid], text))
+            poll(pd, cfg, sessions, lambda sid, text: ALL[sessions[sid]["agent"]].deliver(pd, sessions[sid], text),
+                 lambda sid: os.path.exists(live_path(pd, sid)))
         except pd.DeckError as e:
             pause = 30 if isinstance(e, pd.CodeRejected) else 5
             end = time.time() + pause
@@ -234,11 +235,11 @@ def listen(pd, poll_s=1.0):
                     os.utime(path)
 
 
-def poll(pd, cfg, sessions, deliver):
+def poll(pd, cfg, sessions, deliver, still_open=lambda sid: True):
     """Ask the deck once for prompts picked there. sessions: sid -> {"base": ...}"""
     r = pd.call(cfg, "/api/cmd/poll", {"sids": list(sessions)[:16]})
     for sid in r.get("unknown") or []:  # the deck restarted
-        if sid in sessions:
+        if sid in sessions and still_open(sid):  # or it ended just now
             pd.call(cfg, "/api/event", dict(sessions[sid]["base"], ts=pd.now_ms(), st="idle", txt="Session open"))
     for sid, text in (r.get("cmds") or {}).items():
         if sid not in sessions or not text:

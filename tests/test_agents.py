@@ -367,6 +367,13 @@ class Listener(Case):
         self.assertEqual(self.states(), [("end", "")])
         self.assertEqual(self.agents.live_sessions(self.pd), {})
 
+    def test_a_session_that_just_ended_is_not_shown_again(self):
+        sessions = self.agents.live_sessions(self.pd)
+        self.agents.forget(self.pd, self.sid)  # its last hook, while the listener was asking
+        self.agents.poll(self.pd, self.pd.load_config(), sessions, None,
+                         lambda sid: os.path.exists(self.agents.live_path(self.pd, sid)))
+        self.assertEqual(self.states(), [])
+
     def test_a_prompt_that_fails_is_shown(self):
         with mock.patch.object(self.codex, "deliver", return_value=False):
             mock_device.pending_cmds[self.sid] = "Run the tests"
