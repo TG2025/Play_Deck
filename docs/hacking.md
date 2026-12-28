@@ -55,6 +55,7 @@ Both `platformio.ini` files use the `esp32-s3-devkitc-1` board definition with 8
 | The pet | `firmware/playdeck-ai/src/pet.cpp` |
 | The Bug Hop game | `firmware/playdeck-ai/src/game.cpp` |
 | What the computer sends to Playdeck AI | `plugin/scripts/playdeck.py` and `firmware/playdeck-ai/src/deck_server.cpp` |
+| Another coding assistant for Playdeck AI | A module in `plugin/scripts/deck_agents/`, see [below](#adding-a-coding-assistant) |
 
 Architecture notes for each firmware are in [spotify.md](spotify.md#how-it-works) and [playdeck-ai.md](playdeck-ai.md#protocol).
 
@@ -70,6 +71,18 @@ python3 plugin/scripts/playdeck.py pair 127.0.0.1:8765 ABCD-EFGH-JKLM
 To try the plugin from your checkout in Claude Code, add the checkout as a marketplace: `/plugin marketplace add /path/to/Play_Deck`.
 
 The `playdeck_ai_dev` build environment adds debug commands that act on the deck, such as simulated button presses. Keep new debug-only features behind `#ifdef DECK_DEV` so they stay out of release builds.
+
+## Adding a coding assistant
+
+`plugin/scripts/deck_agents/` has one module per assistant. The comment at the top of its `__init__.py` lists what a module provides. In short, it turns the assistant's hooks into the input Claude Code's hooks have, which `playdeck.py` already handles, and turns the deck's answer into what the assistant expects.
+
+- Record real hook input first, remove personal data, and keep it in `tests/fixtures/<assistant>/` for the tests.
+- An approval without an answer, or any error, must end in the assistant's own question. Never approve by default, and check that "allow" can't override the user's own deny rules.
+- Send only what the deck shows. Some assistants put the user's email address in every hook.
+- Edit the assistant's settings with `edit_json`, which keeps other entries and a backup.
+- Add the new file to `files()`, or it isn't copied to `~/.claude/playdeck`.
+
+The firmware needs no change: name, colour and keys arrive through `/api/agents`. Give an assistant that will stay a fixed entry in `deck_state.cpp`.
 
 ## Things to keep in mind
 
@@ -100,6 +113,6 @@ git tag playdeck-ai-v1.2.0
 git push origin playdeck-ai-v1.2.0
 ```
 
-The Claude Code plugin isn't part of the release files. Claude Code installs it straight from the `main` branch, so plugin changes reach users when they are merged and users update the plugin.
+A Playdeck AI release also has `playdeck-helper-<version>.zip` with `plugin/scripts`, which `install.sh` and `install.ps1` download. The Claude Code plugin isn't part of the release files. Claude Code installs it straight from the `main` branch, so plugin changes reach users when they are merged and users update the plugin.
 
 Every push and pull request also runs `.github/workflows/build.yml`, which builds both firmwares and checks the Python scripts.
