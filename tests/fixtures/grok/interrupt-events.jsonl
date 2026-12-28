@@ -1,0 +1,10 @@
+{"ts":"2026-12-28T21:04:01.844Z","type":"turn_started","session_id":"01a2be77-a49b-7a82-b2d5-2cead9e6af2f","turn_number":0,"model_id":"fake","yolo_mode":false,"conversation_message_count":3,"session_relationship":"primary","schema_version":"1.0"}
+{"ts":"2026-12-28T21:04:02.073Z","type":"loop_started","loop_index":0}
+{"ts":"2026-12-28T21:04:02.093Z","type":"phase_changed","phase":"waiting_for_model"}
+{"ts":"2026-12-28T21:04:02.101Z","type":"phase_changed","phase":"tool_execution"}
+{"ts":"2026-12-28T21:04:02.101Z","type":"tool_started","tool_name":"run_terminal_command"}
+{"ts":"2026-12-28T21:04:02.179Z","type":"phase_changed","phase":"permission_prompt"}
+{"ts":"2026-12-28T21:04:02.179Z","type":"permission_requested","tool_name":"run_terminal_command"}
+{"ts":"2026-12-28T21:04:05.441Z","type":"permission_resolved","tool_name":"run_terminal_command","decision":"cancelled","wait_ms":3261}
+{"ts":"2026-12-28T21:04:05.441Z","type":"phase_changed","phase":"tool_execution"}
+{"ts":"2026-12-28T21:04:05.463Z","type":"turn_ended","outcome":"cancelled","cancellation_category":"permission_cancelled"}

@@ -24,7 +24,7 @@ There are two firmwares. They run on the same hardware and you switch between th
 | Firmware | What it does | Guide |
 |---|---|---|
 | **Music controller for Spotify** | Play, pause, skip, like and set the volume from your desk, with album art and track info on screen. Talks to the Spotify Web API over WiFi. | [docs/spotify.md](docs/spotify.md) |
-| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code), Codex, OpenCode and GitHub Copilot, all on one deck: live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/playdeck-ai.md](docs/playdeck-ai.md), [assistants](docs/assistants.md) |
+| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code), Codex, OpenCode, GitHub Copilot, Grok Build (formerly Cursor) and Google Antigravity, all on one deck: live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/playdeck-ai.md](docs/playdeck-ai.md), [assistants](docs/assistants.md) |
 
 ## Get started
 
@@ -68,7 +68,7 @@ There's an active, growing community on **[Discord](https://discord.com/invite/t
 firmware/spotify/       Music controller firmware (PlatformIO project)
 firmware/playdeck-ai/   Playdeck AI firmware (PlatformIO project)
 plugin/                 The computer side of Playdeck AI: Claude Code plugin and helper script
-install.sh, .ps1        Connect the other assistants: Codex, OpenCode, Copilot
+install.sh, .ps1        Connect the other assistants: Codex, OpenCode, Copilot, Cursor, ...
 tools/                  Desktop simulator of the deck, screenshot tool, logo converter
 docs/                   User guides, hardware reference, hacking guide
 ```
@@ -78,7 +78,7 @@ docs/                   User guides, hardware reference, hacking guide
 - [Hardware](docs/hardware.md): parts, pin assignments, how to build your own
 - [Music controller for Spotify](docs/spotify.md): setup, controls, troubleshooting, how it works
 - [Playdeck AI](docs/playdeck-ai.md): setup, controls, security, protocol
-- [Playdeck AI with other coding assistants](docs/assistants.md): Codex, OpenCode, GitHub Copilot, and what works where
+- [Playdeck AI with other coding assistants](docs/assistants.md): Codex, OpenCode, GitHub Copilot, Grok Build (Cursor), Antigravity, and what works where
 - [Hacking guide](docs/hacking.md): building, where things live, common changes, releasing
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 

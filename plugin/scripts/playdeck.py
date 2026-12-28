@@ -15,7 +15,8 @@ file does the same for the other assistants.
     playdeck.py test                               send a short demo to the device
     playdeck.py status                             show the saved pairing
     playdeck.py agents                             list the assistants on this computer and which are connected
-    playdeck.py connect <name>... | all            show another assistant on the deck too (codex, opencode, copilot)
+    playdeck.py connect <name>... | all            show another assistant on the deck too (codex, opencode, copilot,
+                                                   cursor or grok, antigravity)
     playdeck.py disconnect <name>...               undo connect
     playdeck.py hook                               (called by Claude Code hooks)
     playdeck.py wait                               (background hook: delivers commands sent from the deck)
@@ -55,7 +56,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deck_agents  # noqa: E402  (the other assistants; next to this file)
 
-VERSION = "0.4.0"  # the plugin's; tests check that they match
+VERSION = "0.5.0"  # the plugin's; tests check that they match
 HOME = os.path.expanduser("~")
 STATE_DIR = os.environ.get("PLAYDECK_HOME", os.path.join(HOME, ".claude", "playdeck"))
 HELPER_DIR = os.path.join(STATE_DIR, "helper")  # the copy that the other assistants run

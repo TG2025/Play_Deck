@@ -1,6 +1,6 @@
 ---
 description: Set up a PlayDeck with Claude Code, or reconnect one that stopped working
-argument-hint: "[codex|copilot|opencode] [<pairing-code>]"
+argument-hint: "[codex|copilot|opencode|cursor|antigravity] [<pairing-code>]"
 allowed-tools: Bash(sh "${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" *), PowerShell(powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/scripts/run.ps1" *)
 ---
 

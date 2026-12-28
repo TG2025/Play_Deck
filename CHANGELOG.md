@@ -18,6 +18,14 @@ First public release.
 
 ## Playdeck AI
 
+### 1.2.0 (2026-12-28)
+
+An update of the helper on the computer. A deck on 1.1.0 doesn't need new firmware.
+
+- Grok Build, formerly Cursor (terminal version, desktop app, Cursor CLI): status, and in the terminal version tasks, context and when it needs you. Approvals stay in Grok Build
+- Google Antigravity (CLI and app): status, tasks, when it needs you, and in the CLI context and limits. Approvals stay in Antigravity
+- `cursor`, `agy` and `google` work as names in `connect` and in the installers
+
 ### 1.1.0 (2026-12-28)
 
 Works with several coding assistants at once, not only Claude Code. Decks on 1.0.0 keep working with Claude Code and the new plugin.

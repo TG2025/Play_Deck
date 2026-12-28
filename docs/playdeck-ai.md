@@ -1,6 +1,6 @@
 # Playdeck AI
 
-This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code) and other coding assistants. This guide describes it with Claude Code. **For Codex, OpenCode and GitHub Copilot, or without Claude Code, see [Playdeck AI with other coding assistants](assistants.md)**; one deck can show all of them.
+This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code) and other coding assistants. This guide describes it with Claude Code. **For Codex, OpenCode, GitHub Copilot, Grok Build (Cursor) and Antigravity, or without Claude Code, see [Playdeck AI with other coding assistants](assistants.md)**; one deck can show all of them.
 
 - **Live status**: thinking / working / needs you / done, the current tool (`$ npm test`, `Editing ui.cpp`), and time in that state
 - **Task progress**: Claude's to-do list as a progress bar plus a scrollable list
@@ -51,7 +51,7 @@ Once it's online, the screen shows a **pairing code** and the device's address. 
 
 ## 2. Set up Claude Code
 
-This section is for Claude Code only. Codex, OpenCode and GitHub Copilot each have [their own setup](assistants.md#connect-them), also when Claude Code is already connected.
+This section is for Claude Code only. The other assistants each have [their own setup](assistants.md#connect-them), also when Claude Code is already connected.
 
 In a Claude Code terminal session, install the plugin, then connect the deck:
 

@@ -638,6 +638,334 @@ class Connecting(Case):
         self.assertEqual(mock_device.agents["codex"]["keys"]["cli"], {"talk": "tap f5", "stop": "tap esc"})
 
 
+class Reporting(Case):
+    """Antigravity and Grok Build: hooks in the background that only report."""
+
+    def setUp(self):
+        super().setUp()
+        self.grok, self.antigravity = self.agents.grok, self.agents.antigravity
+        for name in ("GROK_HOME", "GROK_SESSION_ID"):
+            os.environ.pop(name, None)
+        os.environ["PLAYDECK_PARENT"] = str(os.getpid())
+        for p in (mock.patch.object(self.agents, "start_listener"), mock.patch.object(shutil, "which", return_value=None),
+                  mock.patch.object(os.path, "expanduser", lambda p: p.replace("~", self.home))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def play(self, agent, name, only=None, **changes):
+        steps = recorded(agent.ID, name + ".jsonl")
+        for data in steps[slice(*only) if only else slice(None)]:
+            agent.handle_hook(self.pd, dict(data, **changes))
+
+    def in_order(self):
+        return [(e["st"], e["txt"]) for e in sorted(self.sent("/api/event"), key=lambda e: e["ts"])]
+
+    def live(self):
+        return list(self.agents.live_sessions(self.pd).values())
+
+    def write(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+
+    def load(self, path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+
+class Grok(Reporting):
+    def test_a_turn_that_asks(self):
+        self.play(self.grok, "work")
+        self.assertEqual(self.in_order()[:1] + self.in_order()[2:], [
+            ("idle", "Session started"), ("tool", "$ curl -s http://127.0.0.1:1/x"),
+            ("waiting", "Approval waiting in Grok Build"), ("thinking", "$ curl -s http://127.0.0.1:1/x"),
+            ("done", "All done."), ("end", "")])
+        self.assertEqual(self.live(), [])  # the "shutdown" Stop after the end doesn't bring it back
+        first = self.sent("/api/event")[0]
+        self.assertEqual((first["agent"], first["ui"], first["send"], first["proj"]), ("grok", "cli", False, "proj"))
+
+    def test_the_prompt_can_come_first(self):
+        self.play(self.grok, "question", only=(0, 4))
+        self.assertEqual([s for s, _ in self.states()], ["thinking", "tool", "waiting"])
+        self.assertEqual(self.states()[-1][1], "Question waiting in Grok Build")
+        self.assertTrue(self.sent("/api/agents") or not self.grok.connected(self.pd))
+
+    def test_tasks(self):
+        self.play(self.grok, "tasks", only=(0, 4))
+        self.assertEqual(self.sent("/api/tasks")[-1]["items"], [["First", "a"], ["Second", "p"]])
+        sid = self.live()[0]["base"]
+        self.grok.update_tasks(self.pd, sid, {"merge": True, "todos": [
+            {"id": "1", "status": "completed"}, {"id": "3", "content": "Third", "status": "in_progress"},
+            {"id": "2", "status": "cancelled"}]})
+        self.assertEqual(self.sent("/api/tasks")[-1]["items"], [["First", "c"], ["Third", "a"]])
+
+    def test_a_subagent_belongs_to_its_session(self):
+        self.play(self.grok, "subagent")
+        self.assertEqual(len({e["sid"] for e in self.sent("/api/event")}), 1)
+        self.assertEqual(self.in_order()[4:], [
+            ("thinking", "Agent: Look around"), ("done", "All done."), ("tool", "$ ls"), ("thinking", "$ ls"),
+            ("done", "Finished - your turn"), ("thinking", "A subagent finished"), ("done", "All done."), ("end", "")])
+
+    def test_an_interrupted_turn(self):
+        folder = os.path.join(self.home, "session")
+        self.write(os.path.join(folder, "updates.jsonl"), "")
+        self.play(self.grok, "interrupt", only=(0, 4), transcript_path=os.path.join(folder, "updates.jsonl"))
+        self.grok.watch(self.pd, self.live()[0])  # no events.jsonl yet
+        events = recorded("grok", "interrupt-events.jsonl")
+        self.write(os.path.join(folder, "events.jsonl"), "".join(json.dumps(e) + "\n" for e in events[:7]))
+        self.grok.watch(self.pd, self.live()[0])
+        self.assertEqual(self.states()[-1][0], "waiting")
+        allowed = events[:7] + [dict(events[7], decision="allow")]
+        self.write(os.path.join(folder, "events.jsonl"), "".join(json.dumps(e) + "\n" for e in allowed))
+        self.grok.watch(self.pd, self.live()[0])
+        self.assertEqual(self.states()[-1], ("tool", "$ curl -s http://127.0.0.1:1/x"))
+        self.write(os.path.join(folder, "events.jsonl"), "".join(json.dumps(e) + "\n" for e in events))
+        self.grok.watch(self.pd, self.live()[0])
+        self.assertEqual(self.states()[-1], ("idle", "Interrupted"))
+        self.assertFalse(self.live()[0]["busy"])
+
+    def test_context(self):
+        path = os.path.join(self.home, "s", "updates.jsonl")
+        self.write(os.path.join(self.home, "s", "signals.json"), {"contextWindowUsage": 10, "primaryModelId": "grok-5"})
+        self.play(self.grok, "work", only=(0, 6), transcript_path=path)
+        self.assertEqual([(s["model"], s["ctx"]) for s in self.sent("/api/status")], [("grok-5", 10)] * 2)
+
+    def test_the_next_session_in_the_same_window(self):
+        self.play(self.grok, "tasks", only=(0, 5))
+        self.play(self.grok, "work", only=(0, 2))
+        self.assertEqual(len(self.live()), 1)
+        self.assertEqual([st for st, _ in self.states()].count("end"), 1)
+
+    DESKTOP = {"conversation_id": "c1", "generation_id": "g", "model": "grok-5", "cursor_version": "3.36.17",
+               "workspace_roots": ["/Users/me/shop"], "user_email": "someone@example.com", "transcript_path": None}
+
+    def desktop(self, name, **fields):
+        self.grok.handle_hook(self.pd, dict(self.DESKTOP, hook_event_name=name, **fields))
+
+    def test_the_desktop_app(self):
+        """From its documentation: it can't run without an account."""
+        self.desktop("preToolUse", tool_name="Shell", tool_input={"command": "ls"})  # before its first prompt here
+        self.assertEqual(self.sent("/api/event"), [])
+        self.desktop("beforeSubmitPrompt", prompt="Fix it", attachments=[])
+        self.desktop("preToolUse", tool_name="Shell", tool_input={"command": "npm test", "working_directory": "/x"})
+        self.desktop("postToolUseFailure", tool_name="Shell", tool_input={"command": "npm test"}, error_message="no")
+        self.desktop("preToolUse", tool_name="MCP:search_docs", tool_input={"q": "x"})
+        self.desktop("preToolUse", tool_name="Read", tool_input={"file_path": "/Users/me/shop/a.py"})
+        self.desktop("preCompact", trigger="auto", context_usage_percent=85)
+        self.desktop("stop", status="completed", loop_count=0)
+        self.desktop("beforeSubmitPrompt", prompt="Again")
+        self.desktop("stop", status="aborted", loop_count=0)
+        self.desktop("stop", status="error", loop_count=0)
+        self.desktop("sessionEnd", session_id="c1", reason="window_close", is_background_agent=False)
+        self.assertEqual(self.states(), [
+            ("thinking", "Fix it"), ("tool", "$ npm test"), ("thinking", "Failed: $ npm test"),
+            ("tool", "MCP: search_docs"), ("tool", "Reading a.py"), ("thinking", "Compacting the conversation..."),
+            ("done", "Finished - your turn"), ("thinking", "Again"), ("idle", "Interrupted"),
+            ("error", "The turn failed"), ("end", "")])
+        self.assertEqual({(e["ui"], e["proj"]) for e in self.sent("/api/event") if e["st"] != "end"}, {("vscode", "shop")})
+        self.assertIn(85, [s.get("ctx") for s in self.sent("/api/status")])
+        self.assertNotIn("example.com", json.dumps(mock_device.log_lines))
+
+    def test_agents_in_the_cloud_are_left_out(self):
+        self.desktop("beforeSubmitPrompt", prompt="Fix it", is_background_agent=True)
+        self.assertEqual(mock_device.log_lines, [])
+
+    def test_how_long_sessions_stay(self):
+        self.desktop("beforeSubmitPrompt", prompt="Fix it")
+        live = self.live()[0]
+        self.assertIsNone(live["pid"])  # the app's processes say nothing about one of its sessions
+        self.assertTrue(self.grok.alive(self.pd, dict(live, seen=time.time() - 3600)))
+        self.assertFalse(self.grok.alive(self.pd, dict(live, busy=False, seen=time.time() - 3600)))
+        self.desktop("beforeSubmitPrompt", prompt="Fix it", cursor_version="2026.12.23-045d656", conversation_id="c2")
+        self.assertEqual({s["pid"] for s in self.live()}, {None, os.getpid()})
+
+    def test_settings(self):
+        mine = {"version": 1, "hooks": {"stop": [{"command": "say done"}], "afterFileEdit": [{"command": "fmt"}]}}
+        self.write(self.grok.desktop_hooks(), mine)
+        self.assertIn("the desktop app (Cursor)).", self.run_cmd(self.agents.cmd_connect, self.pd, ["cursor"]))
+        self.assertFalse(os.path.exists(self.grok.terminal_hooks()))
+        now = self.load(self.grok.desktop_hooks())
+        self.assertEqual(now["hooks"]["stop"][0], mine["hooks"]["stop"][0])
+        self.assertEqual(now["hooks"]["afterFileEdit"], mine["hooks"]["afterFileEdit"])
+        self.assertEqual(set(now["hooks"]), set(self.grok.DESKTOP_EVENTS) | {"afterFileEdit"})
+        self.assertIn("already", self.grok.connect(self.pd))
+        os.makedirs(self.grok.terminal_home())
+        self.assertIn("(Cursor) and the terminal version)", self.grok.connect(self.pd))
+        self.assertEqual(set(self.load(self.grok.terminal_hooks())["hooks"]), set(self.grok.TERMINAL_EVENTS))
+        self.assertNotIn("PermissionRequest", self.grok.TERMINAL_EVENTS)
+        self.run_cmd(self.agents.cmd_disconnect, self.pd, ["grok"])
+        self.assertEqual(self.load(self.grok.desktop_hooks()), mine)
+        self.assertFalse(self.grok.connected(self.pd))
+
+    def test_settings_it_cannot_read_are_left_alone(self):
+        for text in ("{", "[]", '{"hooks": []}', '{"hooks": {"stop": {}}}'):
+            self.write(self.grok.desktop_hooks(), text)
+            with self.assertRaises(self.agents.CantConnect):
+                self.grok.connect(self.pd)
+            with open(self.grok.desktop_hooks(), encoding="utf-8") as f:
+                self.assertEqual(f.read(), text)
+
+
+class Antigravity(Reporting):
+    def summary(self, status, waiting=0, step=3, parent="", me=None):
+        """Its databases, as far as they're used."""
+        folder, me = os.path.join(self.home, ".gemini", "antigravity-cli"), me or self.live()[0]["id"]
+        os.makedirs(os.path.join(folder, "conversations"), exist_ok=True)
+        db = sqlite3.connect(os.path.join(folder, "conversation_summaries.db"))
+        db.execute("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id text PRIMARY KEY, status text, "
+                   "parent_conversation_id text, has_waiting_steps numeric)")
+        db.execute("REPLACE INTO conversation_summaries VALUES (?, ?, ?, ?)",
+                   (me, "CASCADE_RUN_STATUS_" + status, parent, waiting))
+        db.commit()
+        db.close()
+        db = sqlite3.connect(os.path.join(folder, "conversations", me + ".db"))
+        db.execute("CREATE TABLE IF NOT EXISTS steps (idx integer PRIMARY KEY, step_type integer, status integer)")
+        db.execute("REPLACE INTO steps VALUES (2, 132, ?)", (step,))
+        db.commit()
+        db.close()
+
+    def look(self):
+        self.antigravity.watch(self.pd, self.live()[0])
+        return self.states()[-1]
+
+    def start(self, name, only):
+        path = os.path.join(self.home, ".gemini", "antigravity-cli", "brain", "x", "transcript.jsonl")
+        self.play(self.antigravity, name, only=only, transcriptPath=path)
+
+    def test_a_turn(self):
+        self.play(self.antigravity, "work")
+        self.assertEqual(self.in_order()[:1] + self.in_order()[2:], [
+            ("idle", "Session started"), ("tool", "$ touch made.txt"), ("thinking", "$ touch made.txt"),
+            ("done", "Finished - your turn")])
+        first = self.sent("/api/event")[0]
+        self.assertEqual((first["agent"], first["ui"], first["send"], first["proj"]), ("antigravity", "cli", False, "proj"))
+        self.assertEqual(self.live()[0]["folder"], "/Users/me/.gemini/antigravity-cli")
+
+    def test_tasks(self):
+        self.play(self.antigravity, "tasks")
+        self.assertEqual(self.sent("/api/tasks")[-1]["items"], [["First", "c"], ["Second", "a"], ["Third", "c"]])
+
+    def test_a_subagent_that_goes_on_alone(self):
+        self.play(self.antigravity, "subagent", only=(0, 17))
+        self.assertTrue(self.live()[0]["busy"])
+        self.play(self.antigravity, "subagent", only=(17, None))
+        self.assertEqual(len({e["sid"] for e in self.sent("/api/event")}), 1)
+        self.assertEqual([st for st, _ in self.in_order()],
+                         ["idle", "thinking", "tool", "thinking", "tool", "done", "thinking", "done", "thinking", "done"])
+        self.assertIn(("tool", "Agent: Looker"), self.states())
+        self.assertFalse(self.live()[0]["busy"])
+
+    def test_a_question(self):
+        self.start("ask", None)
+        self.assertEqual(self.states()[-1], ("waiting", "Question waiting in Antigravity"))
+        self.summary("RUNNING")
+        self.assertEqual(self.look()[0], "waiting")  # a hook said so, and only a hook takes it back
+
+    def test_waiting_for_an_approval(self):
+        self.start("work", (0, 3))
+        self.assertEqual(self.look()[0], "tool")  # no databases: unknown
+        self.summary("RUNNING", step=2)
+        self.assertEqual(self.look()[0], "tool")
+        self.summary("RUNNING", step=9)
+        self.assertEqual(self.look(), ("waiting", "Waiting for you in Antigravity"))
+        before = len(self.states())
+        self.look()
+        self.assertEqual(len(self.states()), before)
+        self.summary("RUNNING", step=2)
+        self.assertEqual(self.look(), ("tool", "$ touch made.txt"))
+
+    def test_a_subagent_waiting_for_an_approval(self):
+        self.start("subagent", (0, 11))
+        self.summary("IDLE")
+        self.summary("RUNNING", step=9, parent=self.live()[0]["id"], me="child")
+        self.assertEqual(self.look()[0], "waiting")
+
+    def test_an_interrupted_turn(self):
+        self.start("work", (0, 3))
+        self.summary("IDLE", step=6)
+        self.assertEqual(self.look()[0], "tool")  # perhaps its Stop hook is on the way
+        self.assertEqual(self.look(), ("idle", "Interrupted"))
+        self.assertFalse(self.live()[0]["busy"])
+
+    def test_a_hook_is_newer_than_the_databases(self):
+        self.start("work", (0, 3))
+        self.summary("RUNNING", step=9)
+        before = self.live()[0]
+        self.start("work", (3, 4))
+        self.antigravity.watch(self.pd, before)
+        self.assertEqual(self.states()[-1][0], "thinking")
+
+    def test_late_steps_change_nothing(self):
+        self.play(self.antigravity, "work", only=(0, 3))
+        self.play(self.antigravity, "work", only=(7, 8))
+        self.play(self.antigravity, "work", only=(3, 4))
+        self.assertFalse(self.live()[0]["turn"] or self.live()[0]["busy"])
+        self.assertEqual(self.in_order()[-1][0], "done")
+
+    def test_failures(self):
+        stop = recorded("antigravity", "work.jsonl")[-1]
+        for fields, state in (({"terminationReason": "ERROR", "error": "No quota"}, ("error", "No quota")),
+                              ({"terminationReason": "USER_CANCELED"}, ("idle", "Interrupted"))):
+            self.play(self.antigravity, "work", only=(0, 3))
+            self.antigravity.handle_hook(self.pd, dict(stop, **fields))
+            self.assertEqual(self.states()[-1], state)
+
+    def test_the_status_line(self):
+        with open(os.path.join(FIXTURES, "antigravity", "status.json"), encoding="utf-8") as f:
+            data = json.load(f)
+        self.antigravity.handle_hook(self.pd, data)
+        self.assertEqual(mock_device.log_lines, [])  # not before the session's first prompt
+        self.play(self.antigravity, "work")
+        self.antigravity.handle_hook(self.pd, data)
+        self.antigravity.handle_hook(self.pd, data)
+        sent = self.sent("/api/status")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual({k: sent[0].get(k) for k in ("model", "ctx", "l1n", "l1", "l1r", "l2n", "l2", "l2r")}, {
+            "model": "Gemini 4 Neon (High)", "ctx": 3, "l1n": "5H LIMIT", "l1": 50, "l1r": 3600, "l2n": "7 DAYS",
+            "l2": 6, "l2r": 560580})
+        self.assertNotIn("example.com", json.dumps(mock_device.log_lines))
+
+    def test_the_status_line_tells_of_an_approval_first(self):
+        self.play(self.antigravity, "work", only=(0, 3))
+        self.antigravity.handle_hook(self.pd, {"conversation_id": self.live()[0]["id"], "agent_state": "tool_use",
+                                               "tool_confirmation_pending": True})
+        self.assertEqual(self.states()[-1], ("waiting", "Approval waiting in Antigravity"))
+
+    def test_settings(self):
+        hooks, line = self.antigravity.hooks_path(), self.antigravity.cli_settings()
+        mine = {"lint": {"PostToolUse": [{"matcher": "x", "hooks": [{"command": "lint"}]}]}}
+        self.write(hooks, mine)
+        self.write(line, {"colorScheme": "dark"})
+        self.assertIn("Antigravity: connected.", self.run_cmd(self.agents.cmd_connect, self.pd, ["google"]))
+        self.assertEqual(self.load(hooks)["lint"], mine["lint"])
+        self.assertEqual(set(self.load(hooks)["playdeck"]), {"PreToolUse", "PostToolUse", "SessionStart", "PreInvocation", "Stop"})
+        self.assertEqual("statusLine" in self.load(line), sys.platform != "win32")
+        self.assertIn("already", self.antigravity.connect(self.pd))
+        self.assertEqual(self.antigravity.disconnect(self.pd), "disconnected.")
+        self.assertEqual((self.load(hooks), self.load(line)), (mine, {"colorScheme": "dark"}))
+
+    @unittest.skipIf(sys.platform == "win32", "no status line there")
+    def test_the_users_status_line_stays(self):
+        own = {"statusLine": {"type": "command", "command": "~/mine.sh"}}
+        self.write(self.antigravity.cli_settings(), own)
+        self.assertIn("Your own status line stays", self.antigravity.connect(self.pd))
+        self.antigravity.disconnect(self.pd)
+        self.assertEqual(self.load(self.antigravity.cli_settings()), own)
+
+    def test_gemini_cli_is_something_else(self):
+        os.makedirs(os.path.join(self.home, ".gemini"))
+        self.assertEqual(self.antigravity.find_cli(), None)
+        if not os.path.isdir("/Applications/Antigravity.app"):
+            self.assertIsNone(self.antigravity.found())
+
+
+class Names(Case):
+    def test_other_names(self):
+        self.assertEqual(self.agents.take_names(["Cursor", "agy", "all", "ABCDEFGHJKLM"]),
+                         (["grok", "antigravity", "all"], ["ABCDEFGHJKLM"]))
+        self.assertEqual([a.ID for a in self.agents.pick(["cursor", "grok", "Google"])], ["grok", "antigravity"])
+
+
 class InstalledHook(Case):
     def test_the_command_codex_runs(self):
         self.pd.refresh_copy(create=True)
@@ -650,6 +978,23 @@ class InstalledHook(Case):
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
         self.assertEqual(self.states(), [("thinking", "RUN code")])
+
+    @unittest.skipIf(sys.platform == "win32", "hooks run in the foreground there")
+    def test_a_command_in_the_background(self):
+        self.pd.refresh_copy(create=True)
+        self.pd.touch(self.agents.listener_path(self.pd))
+        tmp = os.path.join(self.home, "tmp dir")
+        os.makedirs(tmp)
+        data = json.dumps(recorded("grok", "work.jsonl")[0]).encode()
+        for helper_there in (True, False):
+            r = subprocess.run(["sh", "-c", self.agents.background_command(self.pd, self.agents.grok)], timeout=60,
+                               input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ, TMPDIR=tmp))
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, b"", b""))
+            self.until(lambda: self.states() and not os.listdir(tmp))  # its input doesn't stay behind
+            self.assertEqual(self.states(), [("idle", "Session started")])
+            shutil.rmtree(self.pd.HELPER_DIR, ignore_errors=True)
+        live = list(self.agents.live_sessions(self.pd).values())[0]
+        self.assertEqual(live["pid"], os.getpid())
 
     def test_the_copy_has_everything(self):
         here = os.path.join(PLUGIN, "scripts", "deck_agents")

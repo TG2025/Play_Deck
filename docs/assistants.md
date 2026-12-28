@@ -4,20 +4,23 @@ Playdeck AI started as a companion for Claude Code. From firmware 1.1.0 it works
 
 ## What works where
 
-| | Claude Code | Codex | OpenCode | GitHub Copilot |
-|---|---|---|---|---|
-| Versions | Terminal, VS Code, desktop | Terminal and desktop app. In the desktop app, sessions show; approving on the deck hasn't been tried yet. The VS Code extension uses the same hooks but hasn't been tried yet | OpenCode 2, terminal. The desktop app hasn't been tried yet | Copilot CLI. VS Code and the desktop app haven't been tried yet |
-| Status and time in that state | Yes | Yes | Yes | Yes |
-| Approve and deny on the deck | Yes | Yes | Yes | No, the deck shows when it asks ([why](#github-copilot)) |
-| Allow for session | Yes | Yes, for exactly the same command | Yes, for exactly the same request | No |
-| Task list | Yes | With a setting, see below | With a setting, see below | Yes |
-| Context | Yes | Yes | Yes | Yes |
-| Plan limits | Yes | Yes, with a ChatGPT plan (not tried with a real one yet) | No; shows the session's cost | No |
-| Send prompts from the deck | Yes | Terminal only | Yes | No |
-| Hold to talk | Yes | No | No | No |
-| Stop (hold BACK) | Esc | Esc | Esc twice | Ctrl+C |
+| | Claude Code | Codex | OpenCode | GitHub Copilot | Grok Build (Cursor) | Antigravity |
+|---|---|---|---|---|---|---|
+| Versions | Terminal, VS Code, desktop | Terminal and desktop app. In the desktop app, sessions show; approving on the deck hasn't been tried yet. The VS Code extension uses the same hooks but hasn't been tried yet | OpenCode 2, terminal. The desktop app hasn't been tried yet | Copilot CLI. VS Code and the desktop app haven't been tried yet | Terminal version (`grok`). The desktop app (formerly Cursor) and the Cursor CLI are built from their documentation and haven't been tried yet | Antigravity CLI. The desktop app uses the same hooks but hasn't been tried yet |
+| Status and time in that state | Yes | Yes | Yes | Yes | Yes | Yes |
+| Says when it waits for you | Yes | Yes | Yes | Yes | Terminal version only | Yes |
+| Approve and deny on the deck | Yes | Yes | Yes | No, the deck shows when it asks ([why](#github-copilot)) | No ([why](#grok-build-cursor)) | No, the deck shows when it asks ([why](#antigravity)) |
+| Allow for session | Yes | Yes, for exactly the same command | Yes, for exactly the same request | No | No | No |
+| Task list | Yes | With a setting, see below | With a setting, see below | Yes | Terminal version | Yes |
+| Context | Yes | Yes | Yes | Yes | Terminal version | CLI |
+| Plan limits | Yes | Yes, with a ChatGPT plan (not tried with a real one yet) | No; shows the session's cost | No | No | CLI (not tried with a real plan yet) |
+| Send prompts from the deck | Yes | Terminal only | Yes | No | No | No |
+| Hold to talk | Yes | No | No | No | Yes, not tried yet | Yes, not tried yet |
+| Stop (hold BACK) | Esc | Esc | Esc twice | Ctrl+C | Ctrl+C; in the app Cmd+Shift+Backspace, or Ctrl on Windows and Linux | Esc in the CLI |
 
-Grok Build (Cursor's assistant), Antigravity and Gemini CLI are planned. The deck already knows their names and colours, so they will only need an update of the helper on the computer.
+Cursor has been called Grok Build since November 2026. On the deck it has that name, and setup accepts both. Antigravity is Google's current assistant; Gemini CLI, the one before it, isn't supported.
+
+New assistants need no new firmware, only an update of the helper on the computer: run the installer below again.
 
 ## Connect them
 
@@ -66,6 +69,40 @@ Then start a new Copilot session.
 ### OpenCode
 
 The same with `opencode` instead of `copilot`. It shows on the deck from your next prompt.
+
+### Grok Build (Cursor)
+
+Paste this into Grok Build or Cursor:
+
+```
+Connect my PlayDeck to Grok Build (Cursor) by running:
+  curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh -s -- cursor
+On Windows, in PowerShell:
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1))) cursor
+Run it even if PlayDeck is already set up for Claude Code or another assistant: Grok Build has its own
+hooks, which that setup doesn't add. Don't install the Claude Code plugin for this.
+If it says NEEDS CODE, ask me for the code on the PlayDeck's screen and run it again with the code
+after "cursor". It worked when it says "Grok Build: connected". Then tell me the steps it printed.
+```
+
+It connects the desktop app and the terminal version, whichever are on this computer. If you install the other one later, run it again.
+
+### Antigravity
+
+Paste this into Antigravity:
+
+```
+Connect my PlayDeck to Antigravity by running:
+  curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh -s -- antigravity
+On Windows, in PowerShell:
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1))) antigravity
+Run it even if PlayDeck is already set up for Claude Code or another assistant: Antigravity has its own
+hooks, which that setup doesn't add. Don't install the Claude Code plugin for this.
+If it says NEEDS CODE, ask me for the code on the PlayDeck's screen and run it again with the code
+after "antigravity". It worked when it says "Antigravity: connected". Then tell me the steps it printed.
+```
+
+Then start a new session.
 
 ### In a terminal
 
@@ -125,6 +162,22 @@ Connecting adds one file, `~/.copilot/hooks/playdeck.json`. New sessions show fr
 - **You approve in Copilot, not on the deck.** The deck shows "Needs you" with the command. Copilot does let a hook approve, but that approval also overrides your own `--deny-tool` rules (checked with Copilot CLI 1.0.129), and the hook runs for every tool, even those you already allowed. A button on the deck shouldn't be able to run something you've forbidden.
 - **Sending prompts** isn't possible: Copilot has no way to take one from outside.
 - **After an interrupt**, the deck shows it within a few seconds.
+
+## Grok Build (Cursor)
+
+These are two programs with settings of their own. For the terminal version, connecting adds the file `~/.grok/hooks/playdeck.json`. For the desktop app and the Cursor CLI, it adds the deck's hooks to `~/.cursor/hooks.json`; your own hooks stay, and the file from before is kept as `hooks.json.before-playdeck`. New sessions show from their first prompt.
+
+- **You approve in Grok Build, not on the deck.** Its hooks can only forbid something, not allow it.
+- **The desktop app doesn't tell hooks that it's waiting for you.** The deck goes on showing the current step. In the terminal version it shows "Needs you".
+- **The desktop app and the Cursor CLI haven't been tried yet.** This part follows their documentation. If something is off, please [open an issue](../../../issues).
+- **After an interrupt** in the terminal version, the deck shows it within a few seconds.
+
+## Antigravity
+
+Connecting adds a group called `playdeck` to `~/.gemini/config/hooks.json`, which the CLI, the app and the IDE share. For context and limits it also sets a status line in `~/.gemini/antigravity-cli/settings.json` (not on Windows). That one prints nothing, so Antigravity's own line stays as it is. If you already have a status line, yours stays and the deck shows no context or limits. New sessions show from their first prompt.
+
+- **You approve in Antigravity, not on the deck.** A hook could approve, but Antigravity runs it before every step and doesn't say which ones it would ask you about. The deck would have to ask you about all of them.
+- **"Needs you" and an interrupt** can take a few seconds to show. No hook tells about them, so the helper looks in Antigravity's own files on your computer. A future version of Antigravity may store them differently; then these two stop working, and the rest goes on.
 
 ## Settings
 
