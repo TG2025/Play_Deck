@@ -29,7 +29,7 @@ It works on macOS, Linux and Windows and needs Python 3.9 or newer.
 | Claude Code plugin: hooks, status line, `/playdeck:setup`, `/playdeck:ping`, `/playdeck:pair` | `plugin/` |
 | The helper script Claude Code runs | `plugin/scripts/playdeck.py` |
 | The part of it for other assistants | `plugin/scripts/deck_agents/` |
-| Setup without Claude Code | `install.sh`, `install.ps1` |
+| Setup of the other assistants | `install.sh`, `install.ps1` |
 | Desktop simulator of the deck, for testing without hardware | `tools/mock_device.py` |
 | Screenshot tool: captures the deck's screen over WiFi | `tools/screenshot.py` |
 
@@ -51,6 +51,8 @@ Once it's online, the screen shows a **pairing code** and the device's address. 
 
 ## 2. Set up Claude Code
 
+This section is for Claude Code only. Codex, OpenCode and GitHub Copilot each have [their own setup](assistants.md#connect-them), also when Claude Code is already connected.
+
 In a Claude Code terminal session, install the plugin, then connect the deck:
 
 ```
@@ -61,11 +63,13 @@ In a Claude Code terminal session, install the plugin, then connect the deck:
 Or paste this into Claude Code, in the terminal or VS Code, and Claude does the first part:
 
 ```
-Install the PlayDeck plugin for me by running:
+Install the PlayDeck plugin for Claude Code for me by running:
   claude plugin install playdeck --marketplace TG2025/Play_Deck
 If the claude command isn't on PATH, use the one inside the Claude Code VS Code
 extension (resources/native-binary/claude in its folder under ~/.vscode/extensions).
 Then tell me to start a new Claude Code session and run /playdeck:setup.
+(This connects only Claude Code. If you are another assistant, don't run it: follow
+https://github.com/TG2025/Play_Deck/blob/main/docs/assistants.md#connect-them instead.)
 ```
 
 `/playdeck:setup` finds the deck, pairs with it, adds the status line and shows a hello on the deck. With the deck plugged into the computer by USB there is nothing to type. Without the cable, Claude asks for the code on the deck's screen. Run it again whenever the deck stops showing your sessions.

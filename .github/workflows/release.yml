@@ -66,7 +66,7 @@ jobs:
           pio run -d "firmware/$NAME" -e "$ENV"
           mkdir dist
           cp "firmware/$NAME/.pio/build/$ENV/firmware.factory.bin" "dist/$FILE"
-          # the helper for computers without Claude Code; install.sh and install.ps1 download it
+          # the helper for the other assistants; install.sh and install.ps1 download it
           if [ "$NAME" = playdeck-ai ]; then
             git archive --format=zip -o "dist/playdeck-helper-$VERSION.zip" HEAD:plugin/scripts
           fi

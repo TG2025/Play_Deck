@@ -24,6 +24,8 @@ import deck_agents
 
 ID, NAME, COLOR = "codex", "Codex", "8A7CF6"
 KEYS = {"cli": {"talk": "", "stop": "tap esc"}, "vscode": {"talk": "", "stop": "tap esc"}}
+FIRST_STEPS = ("Quit and reopen Codex, then let it run the new hooks: \"Trust all and continue\" in the terminal, or "
+               "Settings > Hooks in the app. Nothing shows on the deck until then, and until you send a prompt.")
 PERMISSION_TIMEOUT_S = 20
 IDLE_END_S = 30 * 60      # a quiet session in the background server: its window may be long gone
 BUSY_END_S = 3 * 3600
@@ -85,9 +87,7 @@ def connect(pd):
                 groups.append({"hooks": [hook]})
 
     changed = deck_agents.edit_json(pd, hooks_path(), change)
-    return (("connected." if changed else "was already connected.") +
-            " Restart Codex: it asks once whether to run the new hooks. Choose \"Trust all and continue\" (in the app: "
-            "Settings > Hooks). Until then nothing shows on the deck.")
+    return "connected." if changed else "was already connected."
 
 
 def disconnect(pd):

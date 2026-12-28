@@ -21,28 +21,69 @@ Grok Build (Cursor's assistant), Antigravity and Gemini CLI are planned. The dec
 
 ## Connect them
 
-The deck needs firmware 1.1.0 or newer, and has to be on.
+**Each assistant is connected on its own.** Each has its own hooks, in its own settings. Setting up Claude Code doesn't connect Codex, and "already installed" about one says nothing about the others. The pairing is shared, so you only do that once.
 
-**With Claude Code:** run `/playdeck:setup`. When it finds other assistants on the computer, it offers to connect them.
+The deck needs firmware 1.1.0 or newer, and has to be on. The computer needs Python 3.9 or newer. For the first assistant, plug the deck into the computer by USB; then you don't have to type its code.
 
-**Without Claude Code:** plug the deck into the computer by USB (then you don't have to type its code) and run this in a terminal. It needs Python 3.9 or newer.
+### Claude Code
 
-```
-curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh        # macOS, Linux
-irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1 | iex             # Windows PowerShell
-```
+It uses a plugin: see [Set up Claude Code](playdeck-ai.md#2-set-up-claude-code). At the end, `/playdeck:setup` lists other assistants on the computer that aren't connected yet and offers to connect them.
 
-It downloads the helper from the newest Playdeck AI [release](../../../releases), checks its checksum, pairs and asks which assistants to connect. Run it again to update.
+### Codex
 
-**Later**, to see or change what's connected:
+Paste this into Codex:
 
 ```
-sh ~/.claude/playdeck/run.sh agents                  # what's on this computer, and what's connected
-sh ~/.claude/playdeck/run.sh connect codex opencode  # or: connect all
-sh ~/.claude/playdeck/run.sh disconnect codex
+Connect my PlayDeck to Codex by running this outside the sandbox (it needs the network and ~/.codex):
+  curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh -s -- codex
+On Windows, in PowerShell:
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1))) codex
+Run it even if PlayDeck is already set up for Claude Code or another assistant: Codex has its own
+hooks, which that setup doesn't add. Don't install the Claude Code plugin for this.
+If it says NEEDS CODE, ask me for the code on the PlayDeck's screen and run it again with the code
+after "codex". It worked when it says "Codex: connected". Then tell me the steps it printed.
 ```
 
-On Windows without Git Bash, use `powershell -ExecutionPolicy Bypass -File "$HOME\.claude\playdeck\run.ps1"` instead of `sh ~/.claude/playdeck/run.sh`.
+Then quit and reopen Codex and **let it run the new hooks**: "Trust all and continue" in the terminal, Settings > Hooks in the app. Codex asks this once. Nothing shows on the deck before that.
+
+### GitHub Copilot
+
+Paste this into Copilot CLI:
+
+```
+Connect my PlayDeck to GitHub Copilot by running:
+  curl -fsSL https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.sh | sh -s -- copilot
+On Windows, in PowerShell:
+  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1))) copilot
+Run it even if PlayDeck is already set up for Claude Code or another assistant: Copilot has its own
+hooks, which that setup doesn't add. Don't install the Claude Code plugin for this.
+If it says NEEDS CODE, ask me for the code on the PlayDeck's screen and run it again with the code
+after "copilot". It worked when it says "Copilot: connected". Then tell me the steps it printed.
+```
+
+Then start a new Copilot session.
+
+### OpenCode
+
+The same with `opencode` instead of `copilot`. It shows on the deck from your next prompt.
+
+### In a terminal
+
+The commands work without an assistant too, for several at once: `... | sh -s -- codex copilot`. Without a name, it asks about the ones it finds.
+
+They download the helper from the newest Playdeck AI [release](../../../releases), check its checksum, pair if needed and connect the assistants you name. Run them again to update.
+
+### What is connected?
+
+```
+sh ~/.claude/playdeck/helper/run.sh agents              # each assistant: connected or not
+sh ~/.claude/playdeck/helper/run.sh connect codex       # needs no download; also: connect all
+sh ~/.claude/playdeck/helper/run.sh disconnect codex
+```
+
+"Connected, but nothing heard from it yet" means the hooks are in place but haven't run: restart the assistant, and in Codex trust the hooks.
+
+On Windows without Git Bash, use `powershell -ExecutionPolicy Bypass -File "$HOME\.claude\playdeck\helper\run.ps1"` instead of `sh ~/.claude/playdeck/helper/run.sh`.
 
 The helper and the pairing live in `~/.claude/playdeck` for every assistant, whether or not you use Claude Code.
 
@@ -107,6 +148,8 @@ The deck gets what its screen shows: the project folder's name, the first words 
 
 ## If something doesn't show
 
-- **Nothing from Codex:** its hooks aren't trusted yet. Type `/hooks` in Codex to see them.
+- **It says it's already installed, but nothing shows:** that was about another assistant, usually Claude Code's plugin. [Connect this one too](#connect-them).
+- **An assistant is in the switcher but has no sessions:** the deck remembers assistants it has seen. Check with `agents` whether it's connected now, and send it a prompt: sessions show from the first one.
+- **Nothing from Codex:** its hooks aren't trusted yet. Type `/hooks` in the terminal version, or open Settings > Hooks in the app. On a Mac, also allow the app (for the Codex app, that's ChatGPT) in System Settings > Privacy & Security > Local Network.
 - **"This PlayDeck's firmware only knows Claude Code":** [update the firmware](playdeck-ai.md#1-flash-the-firmware).
-- **Anything else:** run `sh ~/.claude/playdeck/run.sh status`, and look at `~/.claude/playdeck/error.log`.
+- **Anything else:** run `sh ~/.claude/playdeck/helper/run.sh status`, and look at `~/.claude/playdeck/error.log`.

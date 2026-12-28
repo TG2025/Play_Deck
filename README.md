@@ -68,7 +68,7 @@ There's an active, growing community on **[Discord](https://discord.com/invite/t
 firmware/spotify/       Music controller firmware (PlatformIO project)
 firmware/playdeck-ai/   Playdeck AI firmware (PlatformIO project)
 plugin/                 The computer side of Playdeck AI: Claude Code plugin and helper script
-install.sh, .ps1        Set up that helper without Claude Code
+install.sh, .ps1        Connect the other assistants: Codex, OpenCode, Copilot
 tools/                  Desktop simulator of the deck, screenshot tool, logo converter
 docs/                   User guides, hardware reference, hacking guide
 ```

@@ -1,7 +1,8 @@
-# Connects a PlayDeck running Playdeck AI to this computer's coding assistants, without
-# Claude Code. (With Claude Code, install the plugin instead: see docs/playdeck-ai.md.)
+# Connects a PlayDeck running Playdeck AI to Codex, OpenCode or GitHub Copilot. Name the ones
+# to connect, also when the PlayDeck already works with Claude Code or another assistant: each
+# has its own hooks. (For Claude Code itself, install the plugin: see docs/playdeck-ai.md.)
 #
-#   irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/TG2025/Play_Deck/main/install.ps1))) codex
 #
 # Downloads the helper of the newest Playdeck AI release, checks its checksum and runs its
 # setup, which copies it to .claude\playdeck in your user folder. Run it again to update.
@@ -70,7 +71,7 @@ function Install-PlayDeckHelper {
     if ($LASTEXITCODE -ne 0) { return }
     Write-Host ''
     Write-Host 'To see or change what is connected (agents, connect, disconnect, setup):'
-    Write-Host '  powershell -ExecutionPolicy Bypass -File "$HOME\.claude\playdeck\run.ps1" agents'
+    Write-Host '  powershell -ExecutionPolicy Bypass -File "$HOME\.claude\playdeck\helper\run.ps1" agents'
   } finally {
     Remove-Item -Recurse -Force -LiteralPath $tmp
   }

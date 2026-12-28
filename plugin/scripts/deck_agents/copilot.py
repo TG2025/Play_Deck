@@ -26,6 +26,7 @@ import deck_agents
 
 ID, NAME, COLOR = "copilot", "Copilot", "D668BA"
 KEYS = {"cli": {"talk": "", "stop": "tap ctrl+c"}, "vscode": {"talk": "", "stop": ""}}
+FIRST_STEPS = "New sessions show on the deck from their first prompt."
 IDLE_END_S = 30 * 60
 BUSY_END_S = 3 * 3600
 EVENTS = ("SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
@@ -46,8 +47,8 @@ def hooks_path():
 
 
 def hook_commands(pd):
-    sh = os.path.join(pd.STATE_DIR, "run.sh").replace("\\", "/")
-    ps = os.path.join(pd.STATE_DIR, "run.ps1").replace("'", "''")
+    sh = os.path.join(pd.HELPER_DIR, "run.sh").replace("\\", "/")
+    ps = os.path.join(pd.HELPER_DIR, "run.ps1").replace("'", "''")
     return {
         "bash": 'd=$(cat); { [ -f "%s" ] && printf "%%s" "$d" | sh "%s" hook --agent copilot; } >/dev/null 2>&1 & exit 0'
                 % (sh, sh),
@@ -72,8 +73,7 @@ def connect(pd):
         return "was already connected."
     os.makedirs(os.path.dirname(hooks_path()), exist_ok=True)
     pd.write_json(hooks_path(), data, indent=2)
-    return ("connected. New sessions show on the deck from their first prompt. Copilot's approvals are "
-            "answered in Copilot; the deck shows when one is waiting.")
+    return "connected. You approve in Copilot itself; the deck shows when it asks."
 
 
 def disconnect(pd):

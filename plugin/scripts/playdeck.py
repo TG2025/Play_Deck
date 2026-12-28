@@ -6,15 +6,16 @@ Claude is doing to a PlayDeck on the local network and, for permission
 requests, waits for the Allow / Deny buttons. The folder deck_agents next to this
 file does the same for the other assistants.
 
-    playdeck.py setup [[<host-or-ip>] <code>]      find the deck, pair, add the status line, say hello
+    playdeck.py setup [<name>...] [[<host-or-ip>] <code>]
+                                                   find the deck, pair, say hello, and connect the assistants named
     playdeck.py find                               look for a PlayDeck on the network
     playdeck.py pair [<host-or-ip>] <pairing-code> pair with a device (finds it when no host is given)
     playdeck.py install-statusline                 add the status line to ~/.claude/settings.json
     playdeck.py ping                               say hello on the deck, or explain what is wrong
     playdeck.py test                               send a short demo to the device
     playdeck.py status                             show the saved pairing
-    playdeck.py agents                             list the other assistants on this computer
-    playdeck.py connect <name>... | all            show another assistant on the deck too (codex, opencode)
+    playdeck.py agents                             list the assistants on this computer and which are connected
+    playdeck.py connect <name>... | all            show another assistant on the deck too (codex, opencode, copilot)
     playdeck.py disconnect <name>...               undo connect
     playdeck.py hook                               (called by Claude Code hooks)
     playdeck.py wait                               (background hook: delivers commands sent from the deck)
@@ -54,8 +55,10 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deck_agents  # noqa: E402  (the other assistants; next to this file)
 
+VERSION = "0.4.0"  # the plugin's; tests check that they match
 HOME = os.path.expanduser("~")
 STATE_DIR = os.environ.get("PLAYDECK_HOME", os.path.join(HOME, ".claude", "playdeck"))
+HELPER_DIR = os.path.join(STATE_DIR, "helper")  # the copy that the other assistants run
 CONFIG_PATH = os.path.join(STATE_DIR, "config.json")
 DOWN_PATH = os.path.join(STATE_DIR, "down-until")
 PROBLEM_PATH = os.path.join(STATE_DIR, "problem.json")  # why the paired deck can't be used
@@ -1460,15 +1463,34 @@ def cmd_pair(args):
 
 # --- Status line -------------------------------------------------------------
 def refresh_copy(create=False):
-    """The status line and the other assistants run a copy of this script in STATE_DIR, because
-    the plugin's own folder changes with every update. Keep the copy the same as the plugin."""
-    here = os.path.dirname(os.path.abspath(__file__))
-    if os.path.realpath(here) == os.path.realpath(STATE_DIR):
+    """The status line runs a copy of this script in STATE_DIR and the other assistants one in
+    HELPER_DIR, because the plugin's own folder changes with every update. Keep them up to date.
+
+    Two copies, because plugins before 0.4.0 put their own playdeck.py in STATE_DIR at every
+    start of Claude Code. It doesn't know the other assistants, whose hooks would stop working."""
+    here = os.path.realpath(os.path.dirname(os.path.abspath(__file__)))
+    if here in (os.path.realpath(STATE_DIR), os.path.realpath(HELPER_DIR)):
         return
-    # Copies from before deck_agents existed lack it. It goes first: playdeck.py can't start without
-    wanted = create or os.path.exists(os.path.join(STATE_DIR, "playdeck.py"))
+    for folder in (STATE_DIR, HELPER_DIR):
+        copy = os.path.join(folder, "playdeck.py")
+        # The plugin and install.sh update on their own: the older of the two leaves the newer alone
+        if (create or os.path.exists(copy)) and script_version(copy) <= script_version(__file__):
+            copy_helper(here, folder, create)
+
+
+def script_version(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            found = re.search(r'^VERSION = "([\d.]+)"', f.read(), re.M)
+    except (OSError, ValueError):
+        found = None
+    return [int(n) for n in found.group(1).split(".") if n] if found else []
+
+
+def copy_helper(here, folder, create):
+    # deck_agents goes first: playdeck.py can't start without
     for name in deck_agents.files() + ["playdeck.py", "run.sh", "run.ps1"]:
-        src, dst = os.path.join(here, *name.split("/")), os.path.join(STATE_DIR, *name.split("/"))
+        src, dst = os.path.join(here, *name.split("/")), os.path.join(folder, *name.split("/"))
         try:
             with open(src, "rb") as f:
                 new = f.read()
@@ -1476,7 +1498,7 @@ def refresh_copy(create=False):
             if os.path.exists(dst):
                 with open(dst, "rb") as f:
                     old = f.read()
-            if new != old and wanted:
+            if new != old:
                 ensure_state_dir()
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
                 tmp = "%s.%d.tmp" % (dst, os.getpid())
@@ -1523,9 +1545,24 @@ def cmd_install_statusline(_args):
     print(message)
 
 
+def claude_connected():
+    """Is this plugin on in Claude Code? For the other assistants see deck_agents."""
+    if os.environ.get("CLAUDE_PLUGIN_ROOT"):
+        return True
+    folder = os.path.dirname(SETTINGS_PATH)
+    installed = read_json(os.path.join(folder, "plugins", "installed_plugins.json"), {})
+    settings = read_json(SETTINGS_PATH, {})
+    plugins = installed.get("plugins") if isinstance(installed, dict) else None
+    enabled = settings.get("enabledPlugins") if isinstance(settings, dict) else None
+    return any(p.split("@")[0] == "playdeck" and (enabled if isinstance(enabled, dict) else {}).get(p) is not False
+               for p in (plugins if isinstance(plugins, dict) else {}))
+
+
 def cmd_setup(args):
     """Everything from a new deck to a working one; safe to run again. /playdeck:setup runs
-    this and reads the output: exit code 3 means it needs the code (or address) as arguments."""
+    this and reads the output: exit code 3 means it needs the code (or address) as arguments.
+    With names, it also connects those assistants, whatever is connected already."""
+    names, args = deck_agents.take_names(args)
     if sys.platform == "win32":
         ensure_state_dir()  # where run.sh and run.ps1 find Python when it isn't on PATH
         with open(os.path.join(STATE_DIR, "python"), "w", encoding="utf-8", newline="\n") as f:
@@ -1572,18 +1609,29 @@ def cmd_setup(args):
                     sys.exit(3)
 
     refresh_copy(create=True)
-    has_claude = bool(os.environ.get("CLAUDE_CODE_ENTRYPOINT") or find_claude())
-    if has_claude:
+    has_claude = bool(os.environ.get("CLAUDE_CODE_ENTRYPOINT")) or claude_connected()
+    if has_claude and not names:
         print(install_statusline()[1])
     try:
         shown = say_hello(load_config())[0]
     except DeckError:
         sys.exit("Paired, but the deck stopped answering just now. Run setup again in a moment.")
-    if has_claude:
-        print("READY: %sClaude Code sessions now appear on the deck." % ("the deck showed a hello, and " if shown else ""))
+    hello = "the deck showed a hello, and " if shown else ""
+    if has_claude and not names:
+        print("READY: %sClaude Code sessions now appear on the deck." % hello)
     else:
-        print("READY: %sthis computer is paired." % ("the deck showed a hello, and " if shown else ""))
-    deck_agents.offer(sys.modules[__name__])
+        print("PAIRED: %sthis computer is paired. Each assistant still has to be connected itself." % hello)
+    here = sys.modules[__name__]
+    if "claude" in names and not has_claude:
+        print("Claude Code: " + deck_agents.CLAUDE_STEPS)
+    others = [n for n in names if n != "claude"]
+    if others:
+        deck_agents.cmd_connect(here, others)
+        print("READY")
+    else:
+        deck_agents.offer(here)
+        if not has_claude:
+            deck_agents.cmd_agents(here, [])
 
 
 def ask_for_code(found):

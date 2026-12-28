@@ -39,6 +39,8 @@ def run(pd, cmd, name, rest=()):
     if not agent:
         return
     try:
+        if pd.load_config():
+            pd.touch(heard_path(pd, agent))
         if cmd == "bridge":
             return agent.bridge(pd)
         if list(rest[:1]) == ["--input"] and len(rest) == 2:
@@ -262,12 +264,12 @@ class CantConnect(Exception):
 
 
 def runner_command(pd, agent):
-    """The command for an assistant's hooks. It runs the copy in STATE_DIR, whose path never
+    """The command for an assistant's hooks. It runs the copy in HELPER_DIR, whose path never
     changes: Codex asks the user to trust a hook again when its command does."""
     if sys.platform == "win32":
         return ('powershell -NoProfile -ExecutionPolicy Bypass -File "%s" hook --agent %s'
-                % (os.path.join(pd.STATE_DIR, "run.ps1").replace("\\", "/"), agent.ID))
-    return 'sh "%s" hook --agent %s' % (os.path.join(pd.STATE_DIR, "run.sh"), agent.ID)
+                % (os.path.join(pd.HELPER_DIR, "run.ps1").replace("\\", "/"), agent.ID))
+    return 'sh "%s" hook --agent %s' % (os.path.join(pd.HELPER_DIR, "run.sh"), agent.ID)
 
 
 def edit_json(pd, path, change):
@@ -310,10 +312,52 @@ def pick(names):
     return [ALL[n.lower()] for n in dict.fromkeys(names)]
 
 
+def heard_path(pd, agent):
+    """Exists once one of its hooks has run: until then it's connected, but may still have to be
+    restarted, or to be told to trust the hooks."""
+    return os.path.join(pd.STATE_DIR, "heard-" + agent.ID)
+
+
+def person_command(pd, rest):
+    """How a person, or an assistant, runs this helper from a terminal."""
+    if sys.platform == "win32":
+        return 'powershell -ExecutionPolicy Bypass -File "%s" %s' % (os.path.join(pd.HELPER_DIR, "run.ps1"), rest)
+    folder = pd.HELPER_DIR
+    if folder.startswith(pd.HOME + os.sep) and " " not in folder:
+        return "sh ~%s/run.sh %s" % (folder[len(pd.HOME):], rest)
+    return 'sh "%s/run.sh" %s' % (folder, rest)
+
+
+def state(pd, agent):
+    if not agent.connected(pd):
+        return "NOT connected" if agent.found() else "not on this computer"
+    if not os.path.exists(heard_path(pd, agent)):
+        return "connected, but nothing heard from it yet. " + agent.FIRST_STEPS
+    return "connected"
+
+
 def cmd_agents(pd, _args):
+    """Every assistant has hooks of its own, so each has its own line here."""
+    claude = "connected" if pd.claude_connected() else "NOT connected" if pd.find_claude() else "not on this computer"
+    print("%-9s %-12s %s" % ("claude", "Claude Code", claude))
     for a in ALL.values():
-        state = "connected" if a.connected(pd) else "not connected" if a.found() else "not found on this computer"
-        print("%-10s %-14s %s" % (a.ID, a.NAME, state))
+        print("%-9s %-12s %s" % (a.ID, a.NAME, state(pd, a)))
+    if claude == "NOT connected":
+        print("To connect Claude Code: " + CLAUDE_STEPS)
+    others = unconnected(pd)
+    if others:
+        print("To connect %s: %s" % (" and ".join(a.NAME for a in others),
+                                     person_command(pd, "connect " + " ".join(a.ID for a in others))))
+
+
+CLAUDE_STEPS = ("it needs its plugin. Run \"claude plugin install playdeck --marketplace TG2025/Play_Deck\", then "
+                "/playdeck:setup in a new Claude Code session.")
+
+
+def take_names(args):
+    """Setup's arguments: (assistants to connect, the rest). A pairing code is never one of these names."""
+    names = [a.lower() for a in args if a.lower() in ALL or a.lower() in ("claude", "all")]
+    return names, [a for a in args if a.lower() not in names]
 
 
 def unconnected(pd):
@@ -330,8 +374,9 @@ def offer(pd):
         if input("Also on this computer: %s. Show on the deck too? [Y/n] " % names).strip().lower() in ("", "y", "yes"):
             cmd_connect(pd, [a.ID for a in others])
         return
-    print("ALSO ON THIS COMPUTER: %s. To show on the deck too, run: playdeck.py connect %s"
-          % (names, " ".join(a.ID for a in others)))
+    print("ALSO ON THIS COMPUTER, NOT CONNECTED: %s. Each assistant has its own hooks, so this setup doesn't cover %s. "
+          "To connect: %s" % (names, "it" if len(others) == 1 else "them",
+                              person_command(pd, "connect " + " ".join(a.ID for a in others))))
 
 
 def cmd_connect(pd, args):
@@ -350,7 +395,10 @@ def cmd_connect(pd, args):
     failed = False
     for a in chosen:
         try:
-            print("%s: %s" % (a.NAME, a.connect(pd)))
+            said = a.connect(pd)
+            if not said.startswith("was already"):
+                pd.remove(heard_path(pd, a))
+            print("%s: %s %s" % (a.NAME, said, a.FIRST_STEPS))
         except (CantConnect, OSError) as e:
             print("%s: not connected. %s" % (a.NAME, e))
             failed = True
@@ -364,6 +412,7 @@ def cmd_disconnect(pd, args):
     for a in chosen:
         try:
             print("%s: %s" % (a.NAME, a.disconnect(pd)))
+            pd.remove(heard_path(pd, a))
         except (CantConnect, OSError) as e:
             sys.exit("%s: %s" % (a.NAME, e))
         for sid, live in live_sessions(pd).items():
