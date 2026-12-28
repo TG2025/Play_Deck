@@ -52,14 +52,18 @@ function Install-PlayDeckHelper {
     } catch {
       throw "Can't download the helper of release $version (it needs Playdeck AI 1.1.0 or newer). $($_.Exception.Message)"
     }
-    $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
+    # .NET instead of Get-FileHash and Expand-Archive: Windows PowerShell doesn't find those
+    # when it was started from PowerShell 7
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $got = [BitConverter]::ToString($sha.ComputeHash([IO.File]::ReadAllBytes($zip))) -replace '-', ''
     $wanted = Get-Content -LiteralPath $sums | Where-Object { ($_ -split '\s+')[1] -eq $file } |
       ForEach-Object { ($_ -split '\s+')[0] }
     if (-not $wanted -or $wanted -ne $got) {
       throw 'The download does not match its checksum, so nothing was installed. Try again.'
     }
     $helper = Join-Path $tmp 'helper'
-    Expand-Archive -LiteralPath $zip -DestinationPath $helper
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $helper)
     $ErrorActionPreference = 'Continue'
     & $py (Join-Path $helper 'playdeck.py') setup @args
     $global:LASTEXITCODE = $LASTEXITCODE
