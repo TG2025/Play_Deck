@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -324,6 +325,125 @@ class OpenCode(Case):
                                 ("edit", {"filePath": "a/x.py"}, "Editing x.py"), ("my_tool", {}, "my_tool"),
                                 ("webfetch", {"url": "https://a.b/c"}, "Fetching a.b/c"), (None, None, "Tool")):
             self.assertEqual(self.pd.describe_tool(*self.opencode.tool_call(name, inp), "")[0], line)
+
+
+class Copilot(Case):
+    def setUp(self):
+        super().setUp()
+        self.copilot = self.agents.copilot
+        for name in ("COPILOT_HOME", "COPILOT_LOADER_PID"):
+            os.environ.pop(name, None)
+        os.environ["COPILOT_CLI"] = "1"
+        p = mock.patch.object(self.agents, "start_listener")
+        p.start()
+        self.addCleanup(p.stop)
+
+    def folder(self, session_id, events=None):
+        path = os.path.join(self.home, ".copilot", "session-state", session_id)
+        os.makedirs(path, exist_ok=True)
+        if events:
+            shutil.copy(os.path.join(FIXTURES, "copilot", events), os.path.join(path, "events.jsonl"))
+        return path
+
+    def home_dir(self):
+        return mock.patch.object(self.copilot, "home", return_value=os.path.join(self.home, ".copilot"))
+
+    def play(self, name, stop_before=None):
+        with self.home_dir():
+            for data in recorded("copilot", name + ".jsonl"):
+                if data["hook_event_name"] == stop_before:
+                    return
+                self.copilot.handle_hook(self.pd, data)
+
+    def in_order(self):
+        return [(e["st"], e["txt"]) for e in sorted(self.sent("/api/event"), key=lambda e: e["ts"])]
+
+    def test_a_turn_with_tasks_and_context(self):
+        sid = recorded("copilot", "work.jsonl")[0]["session_id"]
+        folder = self.folder(sid, "work-events.jsonl")
+        db = sqlite3.connect(os.path.join(folder, "session.db"))
+        db.execute("CREATE TABLE todos (id TEXT PRIMARY KEY, title TEXT, status TEXT)")
+        db.executemany("INSERT INTO todos VALUES (?, ?, ?)", [("a", "Find the bug", "done"), ("b", "Fix", "in_progress"),
+                                                              ("c", "Ask", "blocked")])
+        db.commit()
+        db.close()
+        self.play("work")
+        self.assertEqual(self.in_order()[1], ("thinking", "RUN copwork"))  # not in the order they arrived
+        self.assertIn(("tool", "Writing n1.txt"), self.states())
+        self.assertIn(("tool", "$ ls nowhere"), self.states())
+        self.assertEqual([s for s, _ in self.in_order()][-2:], ["done", "end"])
+        self.assertEqual(self.sent("/api/tasks")[0]["items"], [["Find the bug", "c"], ["Fix", "a"], ["Ask", "p"]])
+        self.assertEqual(self.sent("/api/status")[0]["ctx"], 9)
+        self.assertEqual({(e["agent"], e["ui"], e["send"]) for e in self.sent("/api/event")}, {("copilot", "cli", False)})
+
+    def test_shows_that_it_asks_but_never_answers(self):
+        self.play("perm", stop_before="PostToolUse")
+        self.assertEqual(self.in_order()[-1], ("waiting", "Run command: touch c1"))
+        self.assertEqual(self.sent("/api/perm"), [])
+        self.assertNotIn("PermissionRequest", self.copilot.EVENTS)  # its "allow" beats the user's deny rules
+        self.assertFalse(hasattr(self.copilot, "handle_permission"))
+
+    def test_a_question(self):
+        self.play("ask", stop_before="PostToolUse")
+        self.assertEqual(self.in_order()[-1], ("waiting", "Question waiting in Copilot"))
+
+    def test_a_subagent_does_not_end_the_turn(self):
+        self.play("task", stop_before="SessionEnd")
+        states = [s for s, _ in self.in_order()]
+        self.assertEqual((states.count("done"), states[-1]), (1, "done"))
+        self.assertIn(("tool", "Agent: Look around"), self.states())
+
+    def test_an_error_is_readable(self):
+        self.play("error", stop_before="SessionEnd")
+        self.assertEqual(self.in_order()[-1], ("error", "No credit left"))
+
+    def test_an_interrupted_turn(self):
+        self.play("interrupt", stop_before="SessionEnd")
+        live = next(iter(self.agents.live_sessions(self.pd).values()))
+        self.assertTrue(live["busy"])
+        self.folder(live["id"], "interrupt-events.jsonl")
+        with self.home_dir():
+            self.copilot.watch(self.pd, live)
+        self.assertEqual(self.states()[-1], ("idle", "Interrupted"))
+        self.assertFalse(next(iter(self.agents.live_sessions(self.pd).values()))["busy"])
+
+    def test_nothing_personal_leaves(self):
+        for name in ("work", "perm", "ask", "task", "error"):
+            self.play(name)
+        text = json.dumps(mock_device.log_lines)
+        self.assertNotIn("/home/user", text)
+        self.assertNotIn("3 row(s)", text)
+
+    def test_connect_and_disconnect(self):
+        with self.home_dir():
+            self.assertIn("connected", self.copilot.connect(self.pd))
+            self.assertIn("already", self.copilot.connect(self.pd))
+            self.assertTrue(self.copilot.connected(self.pd))
+            self.assertIn("disconnected", self.copilot.disconnect(self.pd))
+            self.assertFalse(self.copilot.connected(self.pd))
+
+    def hook_command(self):
+        command = self.copilot.hook_commands(self.pd)
+        if sys.platform == "win32":
+            return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command["powershell"]]
+        return ["bash", "-c", command["bash"]]
+
+    def run_hook(self, data):
+        r = subprocess.run(self.hook_command(), input=json.dumps(data).encode(), stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=60)
+        self.assertEqual((r.returncode, r.stdout), (0, b""), r.stderr)  # anything else could block the tool
+
+    def test_the_real_hook_command(self):
+        self.pd.refresh_copy(create=True)
+        data = recorded("copilot", "work.jsonl")[0]
+        self.run_hook(dict(data, prompt="It's \"quoted\" $HOME caf\u00e9"))
+        end = time.time() + 30  # starting PowerShell twice can take a while
+        while not self.sent("/api/event") and time.time() < end:
+            time.sleep(0.05)
+        self.assertEqual(self.states()[0], ("thinking", 'It\'s "quoted" $HOME cafe'))
+
+    def test_the_hook_command_without_the_helper(self):
+        self.run_hook(recorded("copilot", "work.jsonl")[1])
 
 
 class Listener(Case):

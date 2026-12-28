@@ -23,6 +23,7 @@ First public release.
 Works with several coding assistants at once, not only Claude Code. Decks on 1.0.0 keep working with Claude Code and the new plugin.
 
 - Codex and OpenCode: status, approvals, tasks, usage and prompts from the deck. See [docs/assistants.md](docs/assistants.md)
+- GitHub Copilot CLI: status, tasks, context, and when it needs you. Approvals stay in Copilot
 - A switcher on the deck (press BACK): sessions of one assistant or of all of them. Approvals from every assistant always come up, with the name of who is asking
 - Name, colour, plan limits and Stop key per assistant
 - Up to 8 sessions instead of 4. A session that waits for you is never dropped for a new one
