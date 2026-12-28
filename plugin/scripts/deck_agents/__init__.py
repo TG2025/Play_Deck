@@ -1,0 +1,374 @@
+"""The coding assistants besides Claude Code. One module per assistant translates what it
+reports into the shape of Claude Code's hooks, which playdeck.py already understands:
+
+    ID, NAME, COLOR, KEYS     how the deck knows and shows it
+    found()                   is it on this computer?
+    connected(pd) / connect(pd) / disconnect(pd)    its own settings
+    handle_hook(pd, data)     one call of its hooks, or
+    bridge(pd)                a conversation with its plugin
+    alive(pd, live), watch(pd, live), deliver(pd, live, text)    for the listener below
+
+pd is the playdeck module. It's passed in because it runs as a script and can't be imported.
+Every message carries "agent"; decks from before protocol 2 don't know it, so connect() asks
+the deck for its version first.
+"""
+
+import glob
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+from . import codex, opencode
+
+ALL = {m.ID: m for m in (codex, opencode)}
+PROTOCOL = 2
+
+
+def files():
+    """What refresh_copy copies, relative to playdeck.py."""
+    return ["deck_agents/" + f for f in ("__init__.py", "codex.py", "opencode.py", "opencode_plugin.js")]
+
+
+def run(pd, cmd, name):
+    """playdeck.py hook|bridge --agent <name>. Must never break the assistant that started it."""
+    agent = ALL.get(name)
+    if not agent:
+        return
+    try:
+        if cmd == "bridge":
+            return agent.bridge(pd)
+        data = pd.read_stdin_json()
+        if data.get("hook_event_name") == "PermissionRequest":
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # see main() in playdeck.py
+        agent.handle_hook(pd, data)
+    except Exception as e:
+        pd.log_error("%s %s" % (cmd, name), e)
+
+
+# ---------------------------------------------------------------------------
+# Sessions
+# ---------------------------------------------------------------------------
+def deck_sid(agent, session_id):
+    """Ids of sessions started close together begin the same in Codex and OpenCode, so unlike
+    Claude Code's they can't be cut to 8 characters."""
+    return hashlib.sha256(("%s:%s" % (agent.ID, session_id)).encode("utf-8", "replace")).hexdigest()[:8]
+
+
+def base_fields(pd, agent, session_id, cwd, ui="cli", send=True):
+    proj = os.path.basename((cwd or "").rstrip("/\\")) or agent.NAME
+    return {"sid": deck_sid(agent, session_id), "agent": agent.ID, "ts": pd.now_ms(),
+            "tz": int(time.localtime().tm_gmtoff or 0), "proj": pd.one_line(proj, 26), "ui": ui, "send": send}
+
+
+def setting(pd, agent, key, default):
+    """The user's own value in config.json: {"agents": {"codex": {"permission_timeout": 30}}}"""
+    agents = (pd.load_config() or {}).get("agents")
+    mine = agents.get(agent.ID) if isinstance(agents, dict) else None
+    return mine.get(key, default) if isinstance(mine, dict) else default
+
+
+# "Allow for session": Claude Code remembers that itself. For the others it's kept here, for
+# exactly the same request in the same session.
+def allowed_path(pd, sid):
+    return os.path.join(pd.STATE_DIR, "allowed-%s.json" % sid)
+
+
+def is_allowed(pd, sid, key):
+    return key in pd.read_json(allowed_path(pd, sid), [])
+
+
+def allow_for_session(pd, sid, key):
+    keys = pd.read_json(allowed_path(pd, sid), [])
+    if key not in keys:
+        pd.write_json(allowed_path(pd, sid), keys[-200:] + [key], private=True)
+
+
+def request_key(*parts):
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8", "replace")).hexdigest()
+
+
+# ---------------------------------------------------------------------------
+# Telling the deck which assistants there are
+# ---------------------------------------------------------------------------
+def describe(agent, on=True):
+    return {"id": agent.ID, "name": agent.NAME, "color": agent.COLOR, "on": on, "keys": agent.KEYS}
+
+
+def push(pd, cfg=None):
+    """At the start of every session, so a restarted deck knows them too. Never marks the deck
+    as down: an old firmware doesn't have this and is fine otherwise."""
+    cfg = cfg or pd.load_config()
+    if not cfg or pd.device_down():
+        return False
+    on = [describe(a) for a in ALL.values() if a.connected(pd)]
+    if not on:
+        return False
+    for item in on:
+        own = setting(pd, ALL[item["id"]], "keys", {})
+        if isinstance(own, dict):
+            item["keys"] = {ui: dict(item["keys"].get(ui, {}), **(own.get(ui) or {})) for ui in ("cli", "vscode")}
+    try:
+        pd.call(cfg, "/api/agents", {"agents": on})
+        return True
+    except pd.DeckError:
+        return False
+
+
+# ---------------------------------------------------------------------------
+# The listener
+#
+# Only Claude Code can wait for a prompt from the deck in a hook of its own. For assistants
+# that take prompts from outside instead, one background process per computer asks the deck
+# for all their sessions. The first session starts it, and it ends with the last one.
+# A session is a file live-<sid>.json, written by the assistant's module.
+# ---------------------------------------------------------------------------
+LISTENER_QUIET_S = 20       # its heartbeat is older than this: it's gone
+CHECK_SESSIONS_S = 15
+WATCH_TURNS_S = 4
+FORGET_AFTER_S = 12 * 3600
+
+
+def live_path(pd, sid):
+    return os.path.join(pd.STATE_DIR, "live-%s.json" % sid)
+
+
+def listener_path(pd):
+    return os.path.join(pd.STATE_DIR, "listener.pid")
+
+
+def live_sessions(pd):
+    found = {}
+    for path in glob.glob(os.path.join(glob.escape(pd.STATE_DIR), "live-*.json")):
+        live = pd.read_json(path, None)
+        if isinstance(live, dict) and live.get("agent") in ALL and isinstance(live.get("base"), dict):
+            found[live["base"].get("sid")] = dict(live, seen=pd.mtime(path))
+    return found
+
+
+def forget(pd, sid):
+    for path in (live_path(pd, sid), pd.tasks_path(sid), pd.turn_path(sid), allowed_path(pd, sid),
+                 os.path.join(pd.STATE_DIR, "ctx-" + sid), os.path.join(pd.STATE_DIR, "proj-" + sid)):
+        pd.remove(path)
+
+
+def background():
+    """subprocess options for a process that outlives the hook that starts it."""
+    if sys.platform == "win32":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def start_listener(pd):
+    if time.time() - pd.mtime(listener_path(pd)) < LISTENER_QUIET_S:
+        return
+    pd.touch(listener_path(pd))  # so that the next hook doesn't start another
+    subprocess.Popen([sys.executable, os.path.abspath(pd.__file__), "listen"], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=pd.STATE_DIR, **background())
+
+
+def script_version(pd):
+    folder = os.path.dirname(os.path.abspath(pd.__file__))
+    return [pd.mtime(os.path.join(folder, *f.split("/"))) for f in ["playdeck.py"] + files()]
+
+
+def cmd_listen(pd, _args):
+    try:
+        listen(pd)
+    except Exception as e:  # nobody sees it; the next session starts a new one
+        pd.log_error("listen", e)
+
+
+def listen(pd, poll_s=1.0):
+    path = listener_path(pd)
+    me = "%d %f" % (os.getpid(), time.time())
+    pd.ensure_state_dir()
+    with open(path, "w") as f:
+        f.write(me)
+    version = script_version(pd)
+    checked = watched = 0
+    while True:
+        try:
+            with open(path) as f:
+                if f.read() != me:
+                    return  # a newer one took over
+            os.utime(path)
+        except OSError:
+            return
+        if script_version(pd) != version:  # updated: the next one runs the new code
+            pd.remove(path)
+            return start_listener(pd)
+        sessions = live_sessions(pd)
+        if time.time() - checked > CHECK_SESSIONS_S:
+            checked = time.time()
+            for sid, live in list(sessions.items()):
+                if time.time() - live["seen"] > FORGET_AFTER_S or not ALL[live["agent"]].alive(pd, live):
+                    pd.send("/api/event", dict(live["base"], ts=pd.now_ms(), st="end", txt=""))
+                    forget(pd, sid)
+                    del sessions[sid]
+        if not sessions:
+            pd.remove(path)
+            return
+        if time.time() - watched > WATCH_TURNS_S:
+            watched = time.time()
+            for live in sessions.values():
+                if live.get("busy"):
+                    ALL[live["agent"]].watch(pd, live)
+        idle = time.time() - max(live["seen"] for live in sessions.values()) > 600
+        time.sleep(poll_s * (3 if idle else 1))
+        cfg = pd.load_config()
+        if not cfg:
+            pd.remove(path)
+            return
+        try:
+            poll(pd, cfg, sessions, lambda sid, text: ALL[sessions[sid]["agent"]].deliver(pd, sessions[sid], text),
+                 lambda sid: os.path.exists(live_path(pd, sid)))
+        except pd.DeckError as e:
+            pause = 30 if isinstance(e, pd.CodeRejected) else 5
+            end = time.time() + pause
+            while time.time() < end:  # keep the heartbeat going
+                time.sleep(min(5, pause))
+                if os.path.exists(path):
+                    os.utime(path)
+
+
+def poll(pd, cfg, sessions, deliver, still_open=lambda sid: True):
+    """Ask the deck once for prompts picked there. sessions: sid -> {"base": ...}"""
+    r = pd.call(cfg, "/api/cmd/poll", {"sids": list(sessions)[:16]})
+    for sid in r.get("unknown") or []:  # the deck restarted
+        if sid in sessions and still_open(sid):  # or it ended just now
+            pd.call(cfg, "/api/event", dict(sessions[sid]["base"], ts=pd.now_ms(), st="idle", txt="Session open"))
+    for sid, text in (r.get("cmds") or {}).items():
+        if sid not in sessions or not text:
+            continue
+        base = dict(sessions[sid]["base"], ts=pd.now_ms())
+        pd.event(base, "thinking", text)
+        if not deliver(sid, text):
+            pd.event(dict(base, ts=pd.now_ms()), "error", "The prompt could not be sent")
+
+
+# ---------------------------------------------------------------------------
+# Settings files of the assistants
+# ---------------------------------------------------------------------------
+class CantConnect(Exception):
+    """With a message for the user."""
+
+
+def runner_command(pd, agent):
+    """The command for an assistant's hooks. It runs the copy in STATE_DIR, whose path never
+    changes: Codex asks the user to trust a hook again when its command does."""
+    if sys.platform == "win32":
+        return ('powershell -NoProfile -ExecutionPolicy Bypass -File "%s" hook --agent %s'
+                % (os.path.join(pd.STATE_DIR, "run.ps1").replace("\\", "/"), agent.ID))
+    return 'sh "%s" hook --agent %s' % (os.path.join(pd.STATE_DIR, "run.sh"), agent.ID)
+
+
+def edit_json(pd, path, change):
+    """Load a settings file, let change(data) edit it, and write it back if that did something.
+    The first time, the original is kept next to it."""
+    path = os.path.realpath(path)  # may be a link into a dotfiles folder
+    before = "{}"
+    if os.path.exists(path):
+        with open(path, encoding="utf-8-sig") as f:
+            before = f.read() or "{}"
+    try:
+        data = json.loads(before)
+    except ValueError:
+        data = None
+    if not isinstance(data, dict):
+        raise CantConnect("%s can't be read as JSON, so it was left alone." % path)
+    was = json.dumps(data)
+    change(data)
+    if json.dumps(data) == was:
+        return False
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    backup = path + ".before-playdeck"
+    if os.path.exists(path) and not os.path.exists(backup):
+        with open(backup, "w", encoding="utf-8") as f:
+            f.write(before)
+    pd.write_json(path, data, indent=2)
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+def pick(names):
+    if names == ["all"]:
+        return [a for a in ALL.values() if a.found()]
+    unknown = [n for n in names if n.lower() not in ALL]
+    if unknown or not names:
+        sys.exit("%sKnown assistants: %s, or \"all\" for those on this computer."
+                 % ("Unknown: %s. " % ", ".join(unknown) if unknown else "", ", ".join(ALL)))
+    return [ALL[n.lower()] for n in dict.fromkeys(names)]
+
+
+def cmd_agents(pd, _args):
+    for a in ALL.values():
+        state = "connected" if a.connected(pd) else "not connected" if a.found() else "not found on this computer"
+        print("%-10s %-14s %s" % (a.ID, a.NAME, state))
+
+
+def unconnected(pd):
+    return [a for a in ALL.values() if a.found() and not a.connected(pd)]
+
+
+def offer(pd):
+    """At the end of setup: the assistants on this computer that aren't on the deck yet."""
+    others = unconnected(pd)
+    if not others:
+        return
+    names = ", ".join(a.NAME for a in others)
+    if sys.stdin and sys.stdin.isatty() and sys.stdout.isatty():
+        if input("Also on this computer: %s. Show on the deck too? [Y/n] " % names).strip().lower() in ("", "y", "yes"):
+            cmd_connect(pd, [a.ID for a in others])
+        return
+    print("ALSO ON THIS COMPUTER: %s. To show on the deck too, run: playdeck.py connect %s"
+          % (names, " ".join(a.ID for a in others)))
+
+
+def cmd_connect(pd, args):
+    chosen = pick(args)
+    cfg = pd.load_config()
+    if not cfg:
+        sys.exit("Pair with the PlayDeck first: playdeck.py setup")
+    try:
+        version = pd.call(cfg, "/api/ping", {}, timeout=3, search=True).get("v", 1)
+    except pd.DeckError as e:
+        sys.exit("No answer from the PlayDeck: %s. It has to be on for this." % e)
+    if version < PROTOCOL:
+        sys.exit("This PlayDeck's firmware only knows Claude Code. Update it to Playdeck AI 1.1.0 or newer first.")
+    pd.mark_up()
+    pd.refresh_copy(create=True)
+    failed = False
+    for a in chosen:
+        try:
+            print("%s: %s" % (a.NAME, a.connect(pd)))
+        except (CantConnect, OSError) as e:
+            print("%s: not connected. %s" % (a.NAME, e))
+            failed = True
+    push(pd, cfg)
+    if failed:
+        sys.exit(1)
+
+
+def cmd_disconnect(pd, args):
+    chosen = pick(args)
+    for a in chosen:
+        try:
+            print("%s: %s" % (a.NAME, a.disconnect(pd)))
+        except (CantConnect, OSError) as e:
+            sys.exit("%s: %s" % (a.NAME, e))
+        for sid, live in live_sessions(pd).items():
+            if live["agent"] == a.ID:
+                pd.send("/api/event", dict(live["base"], ts=pd.now_ms(), st="end", txt=""))
+                forget(pd, sid)
+    cfg = pd.load_config()
+    if cfg:
+        try:
+            pd.call(cfg, "/api/agents", {"agents": [describe(a, on=False) for a in chosen]})
+        except pd.DeckError:
+            pass

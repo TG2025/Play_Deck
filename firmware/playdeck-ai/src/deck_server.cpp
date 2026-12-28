@@ -1,4 +1,7 @@
-// Signed HTTP API for the Claude Code helper.
+// Signed HTTP API for the helper on the computer (plugin/scripts/playdeck.py).
+//
+// Protocol 2: a request can carry "agent", the assistant it is about; without it that is
+// Claude Code. A helper checks "v" in the reply of /api/ping before it uses anything new.
 //
 // Every request is a POST with a JSON body and two headers:
 //   X-Deck-Nonce: random hex (16–64 chars), never reused
@@ -44,7 +47,7 @@ static uint32_t heardMs = 0, wrongCodeMs = 0;
 static const uint32_t WRONG_CODE_SHOW_MS = 3UL * 60UL * 1000UL;  // the helper retries every 30 s
 
 static String currentNonce;
-static uint32_t recentNonces[32];
+static uint32_t recentNonces[128];  // several assistants poll every second
 static uint8_t recentNonceIdx = 0;
 
 // ---------------------------------------------------------------------------
@@ -101,7 +104,7 @@ static bool nonceSeen(const String& nonce) {
   uint32_t h = fnv1a(nonce);
   for (uint32_t r : recentNonces) if (r == h) return true;
   recentNonces[recentNonceIdx] = h;
-  recentNonceIdx = (recentNonceIdx + 1) % 32;
+  recentNonceIdx = (recentNonceIdx + 1) % 128;
   return false;
 }
 
@@ -184,7 +187,7 @@ static void handleSigned(F fn, bool wakes = true) {
     reply("{\"ok\":true,\"ignored\":true}");
     return;
   }
-  if (server.uri() != "/api/debug") heardMs = max<uint32_t>(1, deckMillis());  // debug tools aren't Claude
+  if (server.uri() != "/api/debug") heardMs = max<uint32_t>(1, deckMillis());  // debug tools aren't a helper
   if (wakes) lastWakeMs = deckMillis();  // news lights the screen; the helper's polling doesn't
   JsonDocument res;
   fn(req.as<JsonObject>(), res);
@@ -206,8 +209,15 @@ static SessionState parseState(const char* s) {
   return ST_IDLE;
 }
 
+static int requestAgent(JsonObject req) {
+  int a = agentFor(req["agent"] | "");
+  agentSetOn(a, true);
+  return a;
+}
+
 static void applyCommon(Session* s, JsonObject req) {
   s->lastSeen = deckMillis();
+  if (req["send"].is<bool>()) s->canSend = req["send"];
   if (req["proj"].is<const char*>()) copyStr(s->project, sizeof(s->project), req["proj"]);
   if (req["model"].is<const char*>()) copyStr(s->model, sizeof(s->model), req["model"]);
   if (req["ui"].is<const char*>()) s->ui = strcmp(req["ui"], "vscode") ? UI_CLI : UI_VSCODE;
@@ -224,7 +234,7 @@ static void onEvent(JsonObject req, JsonDocument& res) {
     return;
   }
 
-  Session* s = findOrCreateSession(sid);
+  Session* s = findOrCreateSession(sid, requestAgent(req));
   applyCommon(s, req);
   uint64_t ts = req["ts"] | (uint64_t)0;
   if (ts >= s->lastTs) {  // async hooks can arrive out of order
@@ -235,7 +245,7 @@ static void onEvent(JsonObject req, JsonDocument& res) {
     copyStr(s->activity, sizeof(s->activity), req["txt"] | "");
     if (ns == ST_DONE || ns == ST_WAITING || ns == ST_ERROR) {
       lastDoneFlash = deckMillis();
-      focusedSession = s - sessions;  // bring the session that needs attention forward
+      if (sessionShown(*s)) focusedSession = s - sessions;  // bring the session that needs attention forward
     }
   }
   uiDirty = true;
@@ -251,7 +261,7 @@ static TaskStatus parseTaskStatus(const char* s) {
 static void onTasks(JsonObject req, JsonDocument& res) {
   const char* sid = req["sid"] | "";
   if (!*sid) { res["error"] = "sid"; return; }
-  Session* s = findOrCreateSession(sid);
+  Session* s = findOrCreateSession(sid, requestAgent(req));
   applyCommon(s, req);
   uint64_t ts = req["ts"] | (uint64_t)0;
   if (ts >= s->lastTaskTs) {
@@ -271,28 +281,30 @@ static void onTasks(JsonObject req, JsonDocument& res) {
   res["ok"] = true;
 }
 
+// Limits: pct, seconds until it resets, label. h5/d7 are Claude Code's older names for l1/l2.
+static void applyLimit(Limit& l, JsonVariant pct, JsonVariant reset, JsonVariant label) {
+  if (pct.isNull()) return;
+  l.pct = constrain((int)pct, 0, 100);
+  long r = reset | -1L;  // "seconds from now", so the deck needs no clock
+  l.resetAt = r >= 0 ? deckMillis() + (uint32_t)r * 1000UL : 0;
+  if (label.is<const char*>()) copyStr(l.label, sizeof(l.label), label);
+}
+
 static void onStatus(JsonObject req, JsonDocument& res) {
   const char* sid = req["sid"] | "";
-  uint32_t now = deckMillis();
+  int agent = requestAgent(req);
   if (*sid) {
-    Session* s = findOrCreateSession(sid);
+    Session* s = findOrCreateSession(sid, agent);
     applyCommon(s, req);
     if (!req["ctx"].isNull()) s->ctxPct = constrain((int)req["ctx"], 0, 100);
     if (!req["ctxk"].isNull()) s->ctxK = constrain((int)req["ctxk"], 0, 9999);
     if (!req["cost"].isNull()) s->costUsd = req["cost"];
   }
-  // Reset times arrive as "seconds from now" so the deck needs no clock.
-  if (!req["h5"].isNull()) {
-    usage.pct5h = constrain((int)req["h5"], 0, 100);
-    long r = req["h5r"] | -1L;
-    usage.reset5hAt = r >= 0 ? now + (uint32_t)r * 1000UL : 0;
-  }
-  if (!req["d7"].isNull()) {
-    usage.pct7d = constrain((int)req["d7"], 0, 100);
-    long r = req["d7r"] | -1L;
-    usage.reset7dAt = r >= 0 ? now + (uint32_t)r * 1000UL : 0;
-  }
-  if (!req["h5"].isNull() || !req["d7"].isNull()) usage.updatedAt = now;
+  Limit* l = agents[agent].limits;
+  applyLimit(l[0], req["h5"], req["h5r"], JsonVariant());
+  applyLimit(l[1], req["d7"], req["d7r"], JsonVariant());
+  applyLimit(l[0], req["l1"], req["l1r"], req["l1n"]);
+  applyLimit(l[1], req["l2"], req["l2r"], req["l2n"]);
   uiDirty = true;
   res["ok"] = true;
 }
@@ -303,7 +315,8 @@ static void onPermission(JsonObject req, JsonDocument& res) {
                                 req["detail"] | "", timeoutS);
   if (!p) { res["id"] = 0; res["error"] = "busy"; return; }
   p->canAlways = req["always"] | false;
-  Session* s = findOrCreateSession(p->sid);
+  p->agent = requestAgent(req);
+  Session* s = findOrCreateSession(p->sid, p->agent);
   applyCommon(s, req);
   res["id"] = p->id;
 }
@@ -330,7 +343,7 @@ static void onPermissionCancel(JsonObject req, JsonDocument& res) {
 // The helper checks the connection. With "show", the deck says hello on its screen too.
 static void onPing(JsonObject req, JsonDocument& res) {
   res["ok"] = true;
-  res["v"] = 1;
+  res["v"] = 2;
   res["fw"] = FW_VERSION;
   res["sessions"] = sessionCount();
   if (req["show"] | false) {
@@ -356,14 +369,60 @@ static void onCmdTake(JsonObject req, JsonDocument& res) {
   uiDirty = true;
 }
 
-// The helper can replace the prompts in the "Send to Claude" list.
+// The same for all sessions of the helper's listener at once: {"sids": [...]}
+static void onCmdPoll(JsonObject req, JsonDocument& res) {
+  JsonObject cmds = res["cmds"].to<JsonObject>();
+  JsonArray unknown = res["unknown"].to<JsonArray>();
+  int room = MAX_SESSIONS - sessionCount();
+  for (JsonVariant v : req["sids"].as<JsonArray>()) {
+    const char* sid = v | "";
+    Session* s = findSession(sid);
+    if (!s) {
+      if (*sid && room-- > 0) unknown.add(String(sid));
+      continue;
+    }
+    s->lastSeen = deckMillis();
+    if (!s->pendingCmd[0]) continue;
+    cmds[String(sid)] = String(s->pendingCmd);
+    s->pendingCmd[0] = '\0';
+    lastCmdTaken = deckMillis();
+    uiDirty = true;
+  }
+}
+
+// Which assistants are connected on the computer, with their names, colours and keys
+static void onAgents(JsonObject req, JsonDocument& res) {
+  for (JsonObject o : req["agents"].as<JsonArray>()) {
+    const char* id = o["id"] | "";
+    if (!*id) continue;
+    int i = agentFor(id);
+    Agent& a = agents[i];
+    if (strncmp(a.id, id, sizeof(a.id) - 1)) continue;  // no room for one more
+    if (o["name"].is<const char*>()) copyStr(a.name, sizeof(a.name), o["name"]);
+    if (o["color"].is<const char*>()) {
+      uint32_t rgb = strtoul(o["color"], nullptr, 16);
+      a.r = rgb >> 16; a.g = rgb >> 8; a.b = rgb;
+    }
+    static const char* const UIS[2] = {"cli", "vscode"};
+    for (int ui = 0; ui < 2; ui++) {
+      JsonObject k = o["keys"][UIS[ui]];
+      if (k["talk"].is<const char*>()) kbParseKey(k["talk"], a.talk[ui]);
+      if (k["stop"].is<const char*>()) kbParseKey(k["stop"], a.stop[ui]);
+    }
+    agentSetOn(i, o["on"] | true);
+  }
+  uiDirty = true;
+  res["ok"] = true;
+}
+
+// The helper can replace the prompts in the Send list.
 static void onPrompts(JsonObject req, JsonDocument& res) {
   // With "sid": that session's project prompts (an empty list clears them).
   // Without: the general prompts every session gets.
   const char* sid = req["sid"] | "";
   JsonArray items = req["items"];
   if (*sid && !items.isNull()) {
-    Session* s = findOrCreateSession(sid);
+    Session* s = findOrCreateSession(sid, requestAgent(req));
     applyCommon(s, req);
     uint8_t n = 0;
     for (JsonVariant v : items) {
@@ -381,10 +440,10 @@ static void onPrompts(JsonObject req, JsonDocument& res) {
     }
     if (n) promptCount = n;
   }
-  // Voice keys, e.g. {"vscode": "tap cmd+d", "cli": "hold space"}
+  // Claude Code's voice keys, e.g. {"vscode": "tap cmd+d", "cli": "hold space"}
   JsonObject keys = req["keys"];
-  if (keys["vscode"].is<const char*>()) res["vscode"] = kbSetKey(UI_VSCODE, keys["vscode"]);
-  if (keys["cli"].is<const char*>()) res["cli"] = kbSetKey(UI_CLI, keys["cli"]);
+  if (keys["vscode"].is<const char*>()) res["vscode"] = kbParseKey(keys["vscode"], agents[0].talk[UI_VSCODE]);
+  if (keys["cli"].is<const char*>()) res["cli"] = kbParseKey(keys["cli"], agents[0].talk[UI_CLI]);
   uiDirty = true;
   res["ok"] = true;
 }
@@ -423,11 +482,37 @@ static void setupRoutes() {
   server.on("/api/perm/poll", HTTP_POST, []() { handleSigned(onPermissionPoll); });
   server.on("/api/perm/cancel", HTTP_POST, []() { handleSigned(onPermissionCancel); });
   server.on("/api/cmd/take", HTTP_POST, []() { handleSigned(onCmdTake, false); });
+  server.on("/api/cmd/poll", HTTP_POST, []() { handleSigned(onCmdPoll, false); });
+  server.on("/api/agents", HTTP_POST, []() { handleSigned(onAgents, false); });
   server.on("/api/prompts", HTTP_POST, []() { handleSigned(onPrompts); });
   server.on("/api/debug", HTTP_POST, []() { handleSigned(onDebug); });
   server.on("/api/shot", HTTP_POST, onShot);
 
   server.onNotFound([]() { server.send(404, "application/json", "{\"error\":\"not found\"}"); });
+}
+
+// The connected assistants and the chosen one survive a restart
+static void loadAgents() {
+  String on = prefs.getString("agents", "");
+  for (int from = 0; from < (int)on.length();) {
+    int to = on.indexOf(',', from);
+    if (to < 0) to = on.length();
+    int i = agentFor(on.substring(from, to).c_str());
+    if (to > from) agents[i].on = true;
+    from = to + 1;
+  }
+  int chosen = findAgent(prefs.getString("agent", "").c_str());
+  selectedAgent = chosen >= 0 && agents[chosen].on ? chosen : -1;
+}
+
+static void saveAgents() {
+  agentsChanged = false;
+  if (deckSolo[0]) return;  // capture mode
+  String on;
+  for (auto& a : agents) if (a.id[0] && a.on) on += (on.length() ? "," : "") + String(a.id);
+  if (prefs.getString("agents", "") != on) prefs.putString("agents", on);
+  String chosen = selectedAgent >= 0 ? agents[selectedAgent].id : "";
+  if (prefs.getString("agent", "") != chosen) prefs.putString("agent", chosen);
 }
 
 // ---------------------------------------------------------------------------
@@ -453,6 +538,7 @@ void netBegin() {
   } else {
     regeneratePairingCode();
   }
+  loadAgents();
   setupRoutes();
 
   if (!wifiLoadSaved(ssid, password)) {
@@ -481,6 +567,7 @@ void netRetry() { ESP.restart(); }  // simplest clean way out of AP mode
 bool netHasSavedWifi() { return ssid.length() > 0; }
 
 void netLoop() {
+  if (agentsChanged) saveAgents();
   if (state == NET_SETUP) {
     wifiSetupLoop();
     // A saved network that was just temporarily down: try it again after 10 minutes.

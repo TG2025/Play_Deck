@@ -1,11 +1,11 @@
 # Playdeck AI
 
-This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code):
+This firmware turns the PlayDeck into a companion for [Claude Code](https://claude.com/claude-code) and other coding assistants. This guide describes it with Claude Code. **For Codex and OpenCode, or without Claude Code, see [Playdeck AI with other coding assistants](assistants.md)**; one deck can show all of them.
 
 - **Live status**: thinking / working / needs you / done, the current tool (`$ npm test`, `Editing ui.cpp`), and time in that state
 - **Task progress**: Claude's to-do list as a progress bar plus a scrollable list
 - **Usage**: context window, 5-hour and 7-day plan limits with reset countdowns, session cost
-- **Physical approvals**: permission requests appear on screen; press **Allow**, **Allow for session**, **Deny**, or **Terminal** (answer at the keyboard instead)
+- **Physical approvals**: permission requests appear on screen; press **Allow**, **Allow for session**, **Deny**, or **On computer** (answer at the keyboard instead)
 - **Hold to talk**: hold LIKE and speak; the deck works as a USB keyboard and presses Claude Code's voice dictation key
 - **Stop**: hold BACK to press Esc and interrupt Claude
 - **Bug Hop**: a little side-scroller to play while Claude works (the pet hops over bugs); Claude's status stays on screen
@@ -28,6 +28,8 @@ It works on macOS, Linux and Windows and needs Python 3.9 or newer.
 | Firmware | `firmware/playdeck-ai/` (PlatformIO project) |
 | Claude Code plugin: hooks, status line, `/playdeck:setup`, `/playdeck:ping`, `/playdeck:pair` | `plugin/` |
 | The helper script Claude Code runs | `plugin/scripts/playdeck.py` |
+| The part of it for other assistants | `plugin/scripts/deck_agents/` |
+| Setup without Claude Code | `install.sh`, `install.ps1` |
 | Desktop simulator of the deck, for testing without hardware | `tools/mock_device.py` |
 | Screenshot tool: captures the deck's screen over WiFi | `tools/screenshot.py` |
 
@@ -75,7 +77,7 @@ To pair by hand, use `/playdeck:pair ABCD-EFGH-JKLM`, or `/playdeck:pair 192.168
 ### Is it connected?
 
 - **From Claude Code:** `/playdeck:ping` makes Melty wave on the deck, with the name of your project.
-- **From the deck:** hold the knob for 3 seconds to open the **status screen**. It shows when the deck last heard from your computer, how many Claude Code sessions are open, the WiFi network and address, and whether USB is connected. Press **PLAY** to test: the plugin's background helper answers, usually within a few seconds, without using a Claude turn. It needs an open Claude Code session, and it doesn't answer while Claude works on a prompt you sent from the deck.
+- **From the deck:** hold the knob for 3 seconds to open the **status screen**. It shows when the deck last heard from your computer, how many sessions are open and of which assistants, the WiFi network and address, and whether USB is connected. Press **PLAY** to test: the plugin's background helper answers, usually within a few seconds, without using a Claude turn. It needs an open Claude Code session, and it doesn't answer while Claude works on a prompt you sent from the deck.
 
 **If the router gives the deck a new address**, the helper finds it again by its name, `playdeck.local`. **If the deck has a new pairing code** (it was re-flashed or you made a new code), Claude tells you once per session and the status line shows `deck: run /playdeck:setup`.
 
@@ -102,13 +104,14 @@ The buttons have no labels, so the screen shows a small 2x2 pictogram with the b
 | Approval screen | PLAY | Allow |
 | | LIKE | Allow for session (when Claude Code offers "don't ask again") |
 | | BACK | Deny |
-| | SKIP | Answer in the terminal instead |
+| | SKIP | Answer on the computer instead |
 | | Knob | Scroll long commands |
 | Boot animation | Any input | Skip |
-| Home | Knob | Switch between Claude sessions (if more than one); spin it fast and the pet gets dizzy |
+| Home | Knob | Switch between sessions (if more than one); spin it fast and the pet gets dizzy |
 | | PLAY | Send to Claude |
 | | LIKE (hold) | Talk: voice dictation while held (deck plugged into the computer by USB) |
 | | PLAY, within 30 s of talking | Send the dictated message (presses Return) |
+| | BACK | Choose whose sessions to see, with several [assistants](assistants.md) (also on the clock screen) |
 | | BACK (hold 1 s) | Stop: presses Esc to interrupt Claude |
 | | SKIP | Play Bug Hop (also from the clock screen) |
 | | Knob press | Task list |
@@ -116,6 +119,8 @@ The buttons have no labels, so the screen shows a small 2x2 pictogram with the b
 | Bug Hop | Any other button / knob press | Jump (beetles: jump over them; moths fly high: stay down) |
 | | BACK | Back (the game pauses; approvals interrupt it) |
 | Task list | Knob / press | Scroll / back |
+| Assistants | Knob / press or PLAY | Choose / show |
+| | BACK | Back |
 | Send to Claude | Knob / press or PLAY | Choose / send |
 | | BACK | Back |
 | Status screen | PLAY | Test the connection |
@@ -135,10 +140,10 @@ Claude Code runs a `PermissionRequest` hook only when it would otherwise ask you
 
 - **Allow / Deny** → returned to Claude Code as the decision.
 - **Allow for session** → allowed, plus the rule Claude Code suggested for "don't ask again" (for example `Bash(npm test:*)`), saved for this session only, never to your settings files. The deck offers it only when Claude Code has a suggestion.
-- **Terminal**, no answer within 60 s, device switched off, or queue full → the helper returns nothing and Claude Code shows its normal prompt.
+- **On computer**, no answer within 60 s, device switched off, or queue full → the helper returns nothing and Claude Code shows its normal prompt.
 - **Answered in Claude Code instead** → the request leaves the deck by itself: at once if you denied it or pressed Esc, and when the command finishes if you allowed it (Claude Code doesn't tell plugins any sooner). Until then, the buttons do nothing for that request.
 
-In VS Code, Claude Code's own prompt appears at the same time, and the first answer counts. In the terminal, its prompt may not appear while the deck is waiting. If you're at the keyboard, press **Terminal** or lower the wait by setting `"permission_timeout": 20` in `~/.claude/playdeck/config.json`.
+In VS Code, Claude Code's own prompt appears at the same time, and the first answer counts. In the terminal, its prompt may not appear while the deck is waiting. If you're at the keyboard, press **On computer** or lower the wait by setting `"permission_timeout": 20` in `~/.claude/playdeck/config.json`.
 
 Questions (`AskUserQuestion`) and plan approval (`ExitPlanMode`) always stay in the terminal; the deck just shows "needs you".
 
@@ -160,7 +165,7 @@ The deck picks the key for the session on its screen (the helper reports `CLAUDE
 ```
 
 Notes:
-- The deck has to be plugged into the computer by USB (not just a charger). Without that, LIKE shows "Talk needs USB to the Mac".
+- The deck has to be plugged into the computer by USB (not just a charger). Without that, LIKE shows "Talk needs the USB cable".
 - The keys go to whichever window has focus, so keep Claude focused while you talk. Check that the deck shows a session from that same app: it can't see which window you're in. In a browser, Cmd+D or Ctrl+D adds a bookmark, so dictation from the deck doesn't work there.
 - If a terminal only gets spaces, voice is off there: run `/voice hold`.
 - macOS may open the Keyboard Setup Assistant the first time; just close it.
@@ -227,17 +232,21 @@ Set `PLAYDECK_DEBUG=1` (or `"debug": true` in the config) to save the raw JSON C
 
 | Endpoint | Body | Reply |
 |---|---|---|
-| `/api/ping` | optional `sid` (keeps that session listed), `show: true` with `proj` (Melty waves) | `{"ok":true,"v":1,"fw":"1.0.0","sessions":1}`, with `show` also `shown`: false during an approval, dictation or the boot animation |
+| `/api/ping` | optional `sid` (keeps that session listed), `show: true` with `proj` (Melty waves) | `{"ok":true,"v":2,"fw":"1.1.0","sessions":1}` (`v` is the protocol version; 1.0.0 has 1), with `show` also `shown`: false during an approval, dictation or the boot animation |
 | `/api/event` | `sid, ts, proj, ui (vscode/cli), st (idle/thinking/tool/waiting/done/error/end), txt` | `{"ok":true}` |
 | `/api/tasks` | `sid, ts, done, total, items: [[text, "c"/"a"/"p"], ...]` (max 12) | `{"ok":true}` |
-| `/api/status` | `sid, model, ctx, ctxk, cost, h5, h5r, d7, d7r` (`ctxk` = context tokens in thousands when the % isn't known; `*r` = seconds until reset) | `{"ok":true}` |
+| `/api/status` | `sid, model, ctx, ctxk, cost`, and two plan limits of the assistant: `l1, l1r, l1n` and `l2, l2r, l2n` (`ctxk` = context tokens in thousands when the % isn't known; `*r` = seconds until reset; `*n` = label). `h5, h5r, d7, d7r` are Claude Code's names for the same two | `{"ok":true}` |
 | `/api/perm` | `sid, proj, tool, detail, timeout, always` (`true` = offer Allow for session) | `{"id":N}` (`0` = busy) |
 | `/api/perm/poll` | `id` | `{"decision":"pending"/"allow"/"always"/"deny"/"defer"/"gone"}` |
 | `/api/perm/cancel` | `id` | `{"ok":true}` |
 | `/api/cmd/take` | `sid` | `{"cmd":"..."}` or `{"cmd":null}`; taking clears it. `"known":false` if the deck doesn't have that session (it restarted) |
+| `/api/cmd/poll` | `sids: [...]` (v 2) | The same for several sessions at once: `{"cmds":{"<sid>":"..."},"unknown":["<sid>"]}`. `unknown` = not on the deck, though there is room |
+| `/api/agents` | `agents: [{id, name, color, on, keys: {cli: {talk, stop}, vscode: {talk, stop}}}]` (v 2; `color` = `"8A7CF6"`, `on` = connected) | `{"ok":true}` |
 | `/api/prompts` | `items: [text, ...]` (max 8), optional `keys: {vscode, cli}` (voice keys); with `sid`: that session's project prompts | `{"ok":true}` |
 | `/api/debug` | `cmd` (`boot [ms]`, `mood <name> [ms]`, `screen <name>`, `queue <#>`, `heap`, `talkview`, `jump`) | `{"result":"..."}` |
 | `/api/shot` | `{}` | raw 320x240 RGB565 (big-endian), unsigned |
+
+Requests about a session can carry `agent` (`claude`, `codex`, `opencode`, ...; `claude` if missing) and `send` (`true` if the session takes prompts from the deck). A deck on protocol 1 ignores both. An assistant the deck has never heard of gets its name and colour from `/api/agents`, so a new one needs no new firmware.
 
 Every request also carries `ts` (epoch ms) and `tz` (local UTC offset in seconds); the device sets its clock from them (and from NTP) for the clock screen.
 

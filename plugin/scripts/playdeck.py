@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""PlayDeck helper for Claude Code.
+"""PlayDeck helper for Claude Code and other coding assistants.
 
 Claude Code runs this from hooks and from the status line; it forwards what
 Claude is doing to a PlayDeck on the local network and, for permission
-requests, waits for the Allow / Deny buttons.
+requests, waits for the Allow / Deny buttons. The folder deck_agents next to this
+file does the same for the other assistants.
 
     playdeck.py setup [[<host-or-ip>] <code>]      find the deck, pair, add the status line, say hello
     playdeck.py find                               look for a PlayDeck on the network
@@ -12,9 +13,15 @@ requests, waits for the Allow / Deny buttons.
     playdeck.py ping                               say hello on the deck, or explain what is wrong
     playdeck.py test                               send a short demo to the device
     playdeck.py status                             show the saved pairing
+    playdeck.py agents                             list the other assistants on this computer
+    playdeck.py connect <name>... | all            show another assistant on the deck too (codex, opencode)
+    playdeck.py disconnect <name>...               undo connect
     playdeck.py hook                               (called by Claude Code hooks)
     playdeck.py wait                               (background hook: delivers commands sent from the deck)
     playdeck.py statusline                         (called by Claude Code's status line)
+    playdeck.py hook --agent <name>                (called by another assistant's hooks)
+    playdeck.py listen                             (background: delivers deck prompts to assistants without "wait")
+    playdeck.py bridge --agent <name>              (background: talks to an assistant's own plugin over stdin/stdout)
 
 Standard library only, for macOS, Linux and Windows; works with the Python 3.9 that
 ships with macOS. run.sh and run.ps1 next to this file find Python and start it.
@@ -43,6 +50,9 @@ import sys
 import threading
 import time
 import unicodedata
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import deck_agents  # noqa: E402  (the other assistants; next to this file)
 
 HOME = os.path.expanduser("~")
 STATE_DIR = os.environ.get("PLAYDECK_HOME", os.path.join(HOME, ".claude", "playdeck"))
@@ -128,6 +138,15 @@ def debug_dump(name, data):
     """With PLAYDECK_DEBUG=1, keep the raw input Claude Code sent us."""
     if os.environ.get("PLAYDECK_DEBUG") or (load_config() or {}).get("debug"):
         write_json(os.path.join(STATE_DIR, "debug-%s.json" % name), data)
+
+
+def log_error(where, e):
+    try:
+        ensure_state_dir()
+        with open(os.path.join(STATE_DIR, "error.log"), "a", encoding="utf-8") as f:
+            f.write("%s %s: %r\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), where, e))
+    except OSError:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -434,6 +453,10 @@ def describe_tool(name, inp, cwd):
     path = short_path(inp.get("file_path") or inp.get("notebook_path") or inp.get("path") or "", cwd)
     base = os.path.basename(path) if path else ""
 
+    if name == "apply_patch":
+        files = re.findall(r"^\*\*\* (?:Add|Update|Delete) File: (.+)$", inp.get("command", ""), re.M)
+        more = " +%d" % (len(files) - 1) if len(files) > 1 else ""
+        return "Editing " + (os.path.basename(files[0]) if files else "files") + more, inp.get("command", "")
     if name in ("TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet"):
         return "Updating the task list", name
     if name == "Bash":
@@ -541,6 +564,16 @@ def update_tasks(sid, base, tool, inp, resp):
 # ---------------------------------------------------------------------------
 # Hooks
 # ---------------------------------------------------------------------------
+def foreign_host(data):
+    """True when another assistant runs these hooks. Grok Build (Cursor) and Copilot load Claude
+    Code's hooks too, and would show up on the deck as Claude. Their variables can also reach a
+    real Claude Code started in their terminal, but only Claude Code sets its own entrypoint."""
+    if data.get("cursor_version"):
+        return True
+    return (not os.environ.get("CLAUDE_CODE_ENTRYPOINT")
+            and any(os.environ.get(v) for v in ("CURSOR_VERSION", "GROK_SESSION_ID", "COPILOT_PLUGIN_ROOT")))
+
+
 def now_ms():
     return int(time.time() * 1000)
 
@@ -602,48 +635,52 @@ def clear_approvals(data, sid, name):
             return  # the same command can be waiting twice
 
 
-def handle_permission(data, base):
-    """Blocking: ask the deck, wait for a button, print Claude Code's decision JSON."""
-    tool = data.get("tool_name", "")
-    inp = data.get("tool_input") or {}
-    cwd = data.get("cwd", "")
+def ask_deck(data, base, timeout, always, note="", settled=None):
+    """Blocking: show the request on the deck and wait for a button. Returns allow, always, deny or
+    defer, or something else when nobody answered there. settled: tells if it was answered on the
+    computer meanwhile."""
     cfg = load_config()
-    if not cfg or device_down():
-        return  # no output = normal terminal prompt
-
-    if tool in TERMINAL_ONLY_TOOLS:
-        event(base, "waiting", "Question waiting in the terminal")
-        return
-
-    _, detail = describe_tool(tool, inp, cwd)
-    timeout = int(cfg.get("permission_timeout", PERMISSION_TIMEOUT_S))
-    # "Allow for session" is offered only when Claude Code has a rule to suggest
-    suggestions = [s for s in (data.get("permission_suggestions") or [])
-                   if isinstance(s, dict) and s.get("type") == "addRules"]
+    _, detail = describe_tool(data.get("tool_name", ""), data.get("tool_input") or {}, data.get("cwd", ""))
+    if note:
+        detail = "%s\n\n%s" % (detail, note)
     try:
-        r = call(cfg, "/api/perm", dict(base, tool=one_line(tool.replace("mcp__", ""), 26),
-                                       detail=ascii_text(detail, 630), timeout=timeout,
-                                       always=bool(suggestions)))
+        r = call(cfg, "/api/perm", dict(base, tool=one_line(data.get("tool_name", "").replace("mcp__", ""), 26),
+                                       detail=ascii_text(detail, 630), timeout=timeout, always=always))
     except DeckError:
         mark_down()
-        return
+        return None
     pid = r.get("id")
     if not pid:
-        return  # deck busy
+        return None  # deck busy
 
-    note = os.path.join(STATE_DIR, "%s%d-%d.json" % (approval_prefix(base["sid"]), now_ms(), os.getpid()))
+    path = os.path.join(STATE_DIR, "%s%d-%d.json" % (approval_prefix(base["sid"]), now_ms(), os.getpid()))
     decision = "pending"
     try:
-        write_json(note, {"id": pid, "agent": data.get("agent_id") or "", "key": approval_key(data)})
-        decision = wait_for_decision(cfg, pid, timeout)
-    finally:  # also when Claude Code stops this hook (see main)
-        remove(note)
+        write_json(path, {"id": pid, "agent": data.get("agent_id") or "", "key": approval_key(data)})
+        decision = wait_for_decision(cfg, pid, timeout, settled)
+    finally:  # also when the assistant stops this hook (see main)
+        remove(path)
         if decision == "pending":
             try:
                 call(cfg, "/api/perm/cancel", {"id": pid})
             except DeckError:
                 pass
+    return decision
 
+
+def handle_permission(data, base):
+    """Blocking: ask the deck, wait for a button, print Claude Code's decision JSON."""
+    cfg = load_config()
+    if not cfg or device_down():
+        return  # no output = normal terminal prompt
+    if data.get("tool_name", "") in TERMINAL_ONLY_TOOLS:
+        event(base, "waiting", "Question waiting in the terminal")
+        return
+
+    # "Allow for session" is offered only when Claude Code has a rule to suggest
+    suggestions = [s for s in (data.get("permission_suggestions") or [])
+                   if isinstance(s, dict) and s.get("type") == "addRules"]
+    decision = ask_deck(data, base, int(cfg.get("permission_timeout", PERMISSION_TIMEOUT_S)), bool(suggestions))
     if decision == "allow":
         out = {"behavior": "allow"}
     elif decision == "always" and suggestions:
@@ -657,12 +694,14 @@ def handle_permission(data, base):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": out}}))
 
 
-def wait_for_decision(cfg, pid, timeout):
+def wait_for_decision(cfg, pid, timeout, settled=None):
     """The deck's answer: "pending" if there was none in time, "gone" if the deck is."""
     deadline = time.time() + timeout
     failures = 0
     while time.time() < deadline:
         time.sleep(0.4)
+        if settled and settled():
+            return "pending"  # and off the deck with it
         try:
             decision = call(cfg, "/api/perm/poll", {"id": pid}).get("decision", "gone")
             failures = 0
@@ -677,38 +716,48 @@ def wait_for_decision(cfg, pid, timeout):
 
 
 def handle_hook(data):
+    if foreign_host(data):
+        return
+    debug_dump("hook-" + data.get("hook_event_name", ""), data)
+    handle_event(data, base_fields(data))
+
+
+def handle_event(data, base, agent=None):
+    """One step of a session, in the shape of Claude Code's hooks. agent: the module in
+    deck_agents that translated it, None for Claude Code itself."""
     name = data.get("hook_event_name", "")
-    debug_dump("hook-" + name, data)
-    base = base_fields(data)
     tool = data.get("tool_name", "")
     inp = data.get("tool_input") or {}
     cwd = data.get("cwd", "")
 
     clear_approvals(data, base["sid"], name)
     if name == "PermissionRequest":
-        handle_permission(data, base)
+        agent.handle_permission(sys.modules[__name__], data, base) if agent else handle_permission(data, base)
     elif name == "SessionStart":
-        refresh_copy()
+        if not agent:
+            refresh_copy()
         event(base, "idle", "Session %s" % (data.get("source") or "started"))
         push_prompts()
+        deck_agents.push(sys.modules[__name__])
         push_project_prompts(data, base)
     elif name == "UserPromptSubmit":
         touch(turn_path(base["sid"]))  # a running waiter steps aside for this turn
         event(base, "thinking", data.get("prompt") or "Thinking...")
-        tell_user_once(base["sid"])
+        if not agent:
+            tell_user_once(base["sid"])
     elif name == "PreToolUse":
         if tool in ("TodoWrite",):
             update_tasks(base["sid"], base, tool, inp, None)
         activity, _ = describe_tool(tool, inp, cwd)
         event(base, "tool", activity)
     elif name in ("PostToolUse", "PostToolUseFailure"):
-        push_context(data, base)
+        push_usage(data, base, agent)
         if tool in ("TaskCreate", "TaskUpdate"):
             update_tasks(base["sid"], base, tool, inp, data.get("tool_response"))
         activity, _ = describe_tool(tool, inp, cwd)
         event(base, "thinking", ("Failed: " if name == "PostToolUseFailure" else "") + activity)
     elif name == "Notification":
-        event(base, "waiting", data.get("message") or "Claude needs your input")
+        event(base, "waiting", data.get("message") or "%s needs your input" % (agent.NAME if agent else "Claude"))
     elif name == "PreCompact":
         event(base, "thinking", "Compacting the conversation...")
     elif name == "Stop":
@@ -717,7 +766,7 @@ def handle_hook(data):
             os.remove(touch_ctx)  # always refresh at the end of a turn
         except OSError:
             pass
-        push_context(data, base)
+        push_usage(data, base, agent)
         push_project_prompts(data, base)
         # Newer Claude Code versions include the final reply; show its start in the pet's bubble
         event(base, "done", data.get("last_assistant_message") or "Finished - your turn")
@@ -730,7 +779,7 @@ def handle_hook(data):
         ctx_marker = os.path.join(STATE_DIR, "ctx-%s" % re.sub(r"[^A-Za-z0-9_-]", "", base["sid"]))
         proj_marker = os.path.join(STATE_DIR, "proj-%s" % re.sub(r"[^A-Za-z0-9_-]", "", base["sid"]))
         for path in (tasks_path(base["sid"]), turn_path(base["sid"]), waiter_path(base["sid"]), ctx_marker,
-                     proj_marker):
+                     proj_marker, deck_agents.allowed_path(sys.modules[__name__], base["sid"])):
             try:
                 os.remove(path)
             except OSError:
@@ -846,7 +895,7 @@ def cmd_wait(_args):
     data = read_stdin_json()
     if data.get("stop_hook_active"):
         return  # Claude is continuing on its own; the next Stop starts a waiter
-    if not load_config() or one_off_run():
+    if not load_config() or foreign_host(data) or one_off_run():
         return
     base = base_fields(data)
     sid = base["sid"]
@@ -965,6 +1014,13 @@ def learn_context_window(data, pct):
     if windows.get(model_id) != size:
         windows[model_id] = size
         write_json(WINDOWS_PATH, windows)
+
+
+def push_usage(data, base, agent):
+    if agent:
+        agent.push_usage(sys.modules[__name__], data, base)
+    else:
+        push_context(data, base)
 
 
 def push_context(data, base):
@@ -1151,6 +1207,9 @@ def handle_statusline(data):
 # ---------------------------------------------------------------------------
 # CLI commands
 # ---------------------------------------------------------------------------
+NOT_PAIRED = "Not paired. Run /playdeck:setup in Claude Code, or `playdeck.py setup` in a terminal."
+
+
 def hello(host, timeout=3):
     """The device's unauthenticated identity, or None."""
     try:
@@ -1401,13 +1460,15 @@ def cmd_pair(args):
 
 # --- Status line -------------------------------------------------------------
 def refresh_copy(create=False):
-    """The status line runs a copy of this script in STATE_DIR, because the plugin's own
-    folder changes with every update. Keep the copy the same as the plugin."""
+    """The status line and the other assistants run a copy of this script in STATE_DIR, because
+    the plugin's own folder changes with every update. Keep the copy the same as the plugin."""
     here = os.path.dirname(os.path.abspath(__file__))
     if os.path.realpath(here) == os.path.realpath(STATE_DIR):
         return
-    for name in ("playdeck.py", "run.ps1"):
-        src, dst = os.path.join(here, name), os.path.join(STATE_DIR, name)
+    # Copies from before deck_agents existed lack it. It goes first: playdeck.py can't start without
+    wanted = create or os.path.exists(os.path.join(STATE_DIR, "playdeck.py"))
+    for name in deck_agents.files() + ["playdeck.py", "run.sh", "run.ps1"]:
+        src, dst = os.path.join(here, *name.split("/")), os.path.join(STATE_DIR, *name.split("/"))
         try:
             with open(src, "rb") as f:
                 new = f.read()
@@ -1415,8 +1476,9 @@ def refresh_copy(create=False):
             if os.path.exists(dst):
                 with open(dst, "rb") as f:
                     old = f.read()
-            if new != old and (create or old is not None):
+            if new != old and wanted:
                 ensure_state_dir()
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
                 tmp = "%s.%d.tmp" % (dst, os.getpid())
                 with open(tmp, "wb") as f:
                     f.write(new)
@@ -1499,19 +1561,42 @@ def cmd_setup(args):
                 if note:
                     print(note)
                 found = find_deck()
-                if found:
+                if sys.stdin and sys.stdin.isatty() and sys.stdout.isatty():
+                    cmd_pair(ask_for_code(found))
+                elif found:
                     print("PlayDeck found at %s. NEEDS CODE: run setup again with the 12-character code from its "
                           "screen (if it's not showing, hold the knob for 3 seconds)." % found)
+                    sys.exit(3)
                 else:
                     print(not_found_help() + " NEEDS ADDRESS AND CODE: run setup again with both.")
-                sys.exit(3)
+                    sys.exit(3)
 
-    print(install_statusline()[1])
+    refresh_copy(create=True)
+    has_claude = bool(os.environ.get("CLAUDE_CODE_ENTRYPOINT") or find_claude())
+    if has_claude:
+        print(install_statusline()[1])
     try:
         shown = say_hello(load_config())[0]
     except DeckError:
         sys.exit("Paired, but the deck stopped answering just now. Run setup again in a moment.")
-    print("READY: %sClaude Code sessions now appear on the deck." % ("the deck showed a hello, and " if shown else ""))
+    if has_claude:
+        print("READY: %sClaude Code sessions now appear on the deck." % ("the deck showed a hello, and " if shown else ""))
+    else:
+        print("READY: %sthis computer is paired." % ("the deck showed a hello, and " if shown else ""))
+    deck_agents.offer(sys.modules[__name__])
+
+
+def ask_for_code(found):
+    """Setup in a terminal, without Claude to ask for these. Returns the arguments for cmd_pair."""
+    if found:
+        print("PlayDeck found at %s." % found)
+    else:
+        print(not_found_help())
+        found = input("Address on the deck's screen (like 192.168.1.42): ").strip()
+        if not found:
+            sys.exit("Stopped: without the address it can't be paired.")
+    print("Its screen shows a 12-character code. If not, hold the knob for 3 seconds.")
+    return [found, input("Pairing code: ").strip()]
 
 
 def say_hello(cfg):
@@ -1535,7 +1620,7 @@ def say_hello(cfg):
 def cmd_ping(_args):
     cfg = load_config()
     if not cfg:
-        sys.exit("Not paired. Run /playdeck:setup in Claude Code.")
+        sys.exit(NOT_PAIRED)
     try:
         shown, ms, r = say_hello(cfg)
     except CodeRejected:
@@ -1547,13 +1632,13 @@ def cmd_ping(_args):
     print("It showed a hello on its screen." if shown else
           "Its screen is busy (an approval is waiting, for example), so it didn't show the hello.")
     if "sessions" in r:
-        print("Claude Code sessions on the deck: %d." % r["sessions"])
+        print("Sessions on the deck: %d." % r["sessions"])
 
 
 def cmd_status(_args):
     cfg = load_config()
     if not cfg:
-        print("Not paired. Run /playdeck:setup in Claude Code.")
+        print(NOT_PAIRED)
         return
     try:
         call(cfg, "/api/ping", {}, timeout=3, search=True)
@@ -1602,6 +1687,9 @@ def main():
         print(__doc__)
         return
     cmd, args = sys.argv[1], sys.argv[2:]
+    here = sys.modules[__name__]
+    if len(args) == 2 and args[0] == "--agent" and cmd in ("hook", "bridge"):
+        return deck_agents.run(here, cmd, args[1])
     if cmd in ("hook", "statusline"):
         data = read_stdin_json()
         if data.get("hook_event_name") == "PermissionRequest":
@@ -1610,16 +1698,14 @@ def main():
         try:
             (handle_hook if cmd == "hook" else handle_statusline)(data)
         except Exception as e:  # a broken helper must never break Claude Code
-            try:
-                ensure_state_dir()
-                with open(os.path.join(STATE_DIR, "error.log"), "a", encoding="utf-8") as f:
-                    f.write("%s %s: %r\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), cmd, e))
-            except OSError:
-                pass
+            log_error(cmd, e)
         return
     commands = {"find": cmd_find, "pair": cmd_pair, "install-statusline": cmd_install_statusline,
                 "status": cmd_status, "test": cmd_test, "wait": cmd_wait, "setup": cmd_setup,
-                "ping": cmd_ping}
+                "ping": cmd_ping, "agents": lambda a: deck_agents.cmd_agents(here, a),
+                "connect": lambda a: deck_agents.cmd_connect(here, a),
+                "disconnect": lambda a: deck_agents.cmd_disconnect(here, a),
+                "listen": lambda a: deck_agents.cmd_listen(here, a)}
     if cmd not in commands:
         sys.exit("unknown command %r\n\n%s" % (cmd, __doc__))
     commands[cmd](args)

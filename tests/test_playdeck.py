@@ -1,4 +1,4 @@
-"""Tests for the Claude Code plugin's helper, against tools/mock_device.py's simulator.
+"""Tests for the computer's side of Playdeck AI, against tools/mock_device.py's simulator.
 
     python3 -m unittest discover tests      (from the repo root; macOS, Linux, Windows)
 """
@@ -28,7 +28,7 @@ CODE, OTHER_CODE = "ABCDEFGHJKLM", "MMMMNNNNPPPP"
 
 def load(name, *path):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, *path))
-    module = importlib.util.module_from_spec(spec)
+    module = sys.modules[name] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
@@ -51,6 +51,8 @@ class Case(unittest.TestCase):
         mock_device.log_lines.clear()
         mock_device.sessions.clear()
         mock_device.permissions.clear()
+        mock_device.pending_cmds.clear()
+        mock_device.agents.clear()
         handler = type("Handler", (mock_device.Handler,), {"code": CODE})
         self.port = self.serve(handler)
         self.host = "127.0.0.1:%d" % self.port
@@ -204,6 +206,21 @@ class Setup(Case):
         self.assertEqual(e.exception.code, 3)
         self.assertIn("NEEDS CODE", out.getvalue())
         self.assertIn("READY", self.run_cmd(self.pd.cmd_setup, [self.host, CODE]))
+
+    def test_in_a_terminal_it_asks_by_itself(self):
+        class Terminal(io.StringIO):
+            def isatty(self):
+                return True
+        for found, answers in ((self.host, [CODE]), (None, [self.host, "abcd efgh jklm"])):
+            with self.subTest(found=found), self.usb("", None, ""), \
+                    mock.patch.object(self.pd, "find_deck", return_value=found), \
+                    mock.patch.object(self.pd.deck_agents, "unconnected", return_value=[]), \
+                    mock.patch("builtins.input", side_effect=answers), \
+                    mock.patch.object(sys, "stdin", Terminal()), \
+                    contextlib.redirect_stdout(Terminal()) as out:
+                self.pd.cmd_setup([])
+                self.assertIn("READY", out.getvalue())
+            os.remove(os.path.join(self.state, "config.json"))
 
     def test_plugged_in_but_not_on_wifi(self):
         with self.usb("", CODE, ""), self.assertRaises(SystemExit) as e:
@@ -364,6 +381,29 @@ class Approvals(Case):
         self.hook("SessionEnd")
         self.finish(t1, t2)
         self.assertEqual((self.printed, mock_device.permissions, self.notes()), ([], {}, []))
+
+
+class ForeignHosts(Case):
+    """Other assistants load Claude Code's hooks as well; those sessions aren't Claude's."""
+
+    def sent(self, env, **data):
+        self.pd.pair_with(self.host, CODE)
+        mock_device.log_lines.clear()
+        with mock.patch.dict(os.environ, env):
+            if "CLAUDE_CODE_ENTRYPOINT" not in env:
+                os.environ.pop("CLAUDE_CODE_ENTRYPOINT")
+            self.run_cmd(self.pd.handle_hook, dict({"hook_event_name": "UserPromptSubmit", "session_id": "f1",
+                                                    "prompt": "hi"}, **data))
+        return len(mock_device.log_lines)
+
+    def test_they_are_ignored(self):
+        for var in ("CURSOR_VERSION", "GROK_SESSION_ID", "COPILOT_PLUGIN_ROOT"):
+            self.assertEqual(self.sent({var: "1"}), 0, var)
+        self.assertEqual(self.sent({"CLAUDE_CODE_ENTRYPOINT": "cli"}, cursor_version="3.1"), 0)
+
+    def test_claude_in_their_terminal_still_counts(self):
+        self.assertEqual(self.sent({"CURSOR_VERSION": "3.1", "CLAUDE_CODE_ENTRYPOINT": "cli"}), 1)
+        self.assertEqual(self.sent({}), 1)
 
 
 class Gauges(Case):

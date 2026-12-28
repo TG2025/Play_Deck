@@ -23,7 +23,7 @@ for py in python3 python py; do
 done
 
 case "$1" in
-  hook|wait|statusline) exit 0 ;;
+  hook|wait|statusline|listen|bridge) exit 0 ;;
 esac
 echo "The PlayDeck plugin needs Python 3.9 or newer, and none was found." >&2
 exit 127

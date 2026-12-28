@@ -20,6 +20,8 @@ Then act on its output:
 - **Python not found** (exit code 127): the plugin needs Python 3.9 or newer. macOS: `xcode-select --install`. Windows: `winget install Python.Python.3.13`. Linux: the distribution's `python3` package. Offer to run it, then run setup again.
 - **Anything else**: tell the user what it said.
 
+- **`ALSO ON THIS COMPUTER`** (after `READY`): other coding assistants can use the deck too. Ask the user whether to connect them, and if so run the same command with `connect <names>` instead of `setup`. It adds the deck to those assistants' own settings. Pass on what it prints, such as the one-time trust question in Codex.
+
 When it's ready, tell the user in a few lines:
 
 - The deck now shows this session. In other Claude Code sessions that were already open, run `/reload-plugins` or start a new one.

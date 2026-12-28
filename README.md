@@ -24,7 +24,7 @@ There are two firmwares. They run on the same hardware and you switch between th
 | Firmware | What it does | Guide |
 |---|---|---|
 | **Music controller for Spotify** | Play, pause, skip, like and set the volume from your desk, with album art and track info on screen. Talks to the Spotify Web API over WiFi. | [docs/spotify.md](docs/spotify.md) |
-| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code): live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/playdeck-ai.md](docs/playdeck-ai.md) |
+| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code), Codex and OpenCode, all on one deck: live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/playdeck-ai.md](docs/playdeck-ai.md), [assistants](docs/assistants.md) |
 
 ## Get started
 
@@ -67,7 +67,8 @@ There's an active, growing community on **[Discord](https://discord.com/invite/t
 ```
 firmware/spotify/       Music controller firmware (PlatformIO project)
 firmware/playdeck-ai/   Playdeck AI firmware (PlatformIO project)
-plugin/                 Claude Code plugin, the computer side of Playdeck AI
+plugin/                 The computer side of Playdeck AI: Claude Code plugin and helper script
+install.sh, .ps1        Set up that helper without Claude Code
 tools/                  Desktop simulator of the deck, screenshot tool, logo converter
 docs/                   User guides, hardware reference, hacking guide
 ```
@@ -77,6 +78,7 @@ docs/                   User guides, hardware reference, hacking guide
 - [Hardware](docs/hardware.md): parts, pin assignments, how to build your own
 - [Music controller for Spotify](docs/spotify.md): setup, controls, troubleshooting, how it works
 - [Playdeck AI](docs/playdeck-ai.md): setup, controls, security, protocol
+- [Playdeck AI with other coding assistants](docs/assistants.md): Codex, OpenCode, and what works where
 - [Hacking guide](docs/hacking.md): building, where things live, common changes, releasing
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 
@@ -84,4 +86,4 @@ docs/                   User guides, hardware reference, hacking guide
 
 The code in this repository is released under the [MIT License](LICENSE). Third-party libraries keep their own licenses; see [docs/hacking.md](docs/hacking.md#libraries).
 
-PlayDeck is an independent project. It is not affiliated with, sponsored by or endorsed by Spotify AB or Anthropic. Spotify is a trademark of Spotify AB. Claude and Claude Code are trademarks of Anthropic, PBC.
+PlayDeck is an independent project. It is not affiliated with, sponsored by or endorsed by Spotify AB, Anthropic, OpenAI, GitHub, Google, or the makers of OpenCode, Cursor and Grok. Spotify is a trademark of Spotify AB. Claude and Claude Code are trademarks of Anthropic, PBC. Codex, OpenCode, GitHub Copilot, Gemini, Antigravity, Cursor, Grok and other product names belong to their owners and are used only to say what PlayDeck works with.

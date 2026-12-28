@@ -1,9 +1,11 @@
 /*
- * Playdeck AI — PlayDeck firmware that turns the device into a Claude Code companion.
+ * Playdeck AI — PlayDeck firmware that turns the device into a companion for Claude Code
+ * and other coding assistants.
  *
- * Shows what Claude Code is doing (state, current tool, task list, context and
+ * Shows what the assistant is doing (state, current tool, task list, context and
  * plan usage) and lets you approve or deny permission requests with the buttons.
- * The computer side is the Claude Code plugin in the repo's plugin/ folder.
+ * The computer side is the repo's plugin/ folder: a Claude Code plugin whose helper script
+ * also connects the other assistants.
  *
  * Build with PlatformIO (see ../platformio.ini). Independent of the Spotify firmware,
  * except that the two share the saved WiFi network (firmware/common/wifi_store.h). The

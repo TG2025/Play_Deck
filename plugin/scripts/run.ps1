@@ -26,6 +26,6 @@ foreach ($name in 'py', 'python', 'python3') {
   }
 }
 
-if ('hook', 'wait', 'statusline' -contains $args[0]) { exit 0 }
+if ('hook', 'wait', 'statusline', 'listen', 'bridge' -contains $args[0]) { exit 0 }
 Write-Output 'The PlayDeck plugin needs Python 3.9 or newer, and none was found.'
 exit 127

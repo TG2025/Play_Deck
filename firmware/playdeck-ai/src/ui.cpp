@@ -33,16 +33,19 @@ static constexpr lgfx::textdatum_t TC = lgfx::textdatum_t::top_center;
 static constexpr lgfx::textdatum_t TR = lgfx::textdatum_t::top_right;
 static constexpr lgfx::textdatum_t MC = lgfx::textdatum_t::middle_center;
 
-enum View : uint8_t { V_BOOT, V_APPROVAL, V_SETUP, V_CONNECTING, V_PAIR, V_TASKS, V_HOME, V_CLOCK, V_SEND, V_GAME, V_STATUS, V_PING };
-enum Screen : uint8_t { SCR_HOME, SCR_TASKS, SCR_STATUS, SCR_SEND, SCR_GAME };
+enum View : uint8_t { V_BOOT, V_APPROVAL, V_SETUP, V_CONNECTING, V_PAIR, V_TASKS, V_HOME, V_CLOCK, V_SEND, V_GAME, V_STATUS, V_PING, V_AGENTS };
+enum Screen : uint8_t { SCR_HOME, SCR_TASKS, SCR_STATUS, SCR_SEND, SCR_GAME, SCR_AGENTS };
 static Screen screen = SCR_HOME;
 static int taskScroll = 0;
 static int sendSel = 0;
+static int agentSel = 0;             // row on the assistants screen; 0 = all
 static uint32_t seenCmdTaken = 0;
-static uint32_t talkNoteUntil = 0;  // "talk needs USB" note on the home screen
+static uint32_t noteUntil = 0;       // a short note under the bubble: why a button did nothing
+static char noteText[36] = "";
+static uint8_t noteBtn = 0;
 static uint32_t talkSendUntil = 0;  // after talking, PLAY sends the message (Return) until then
 static const uint32_t TALK_SEND_MS = 30000;
-static uint32_t stopDownAt = 0;     // BACK held on the home screen since (0 = not held)
+static uint32_t backDownAt = 0;     // BACK held on the home screen since (0 = not held)
 static bool lastKbReady = false;
 static bool talkPreview = false;  // debug "talkview": draw the listening screen without keys
 static bool talkingNow() { return kbTalking() || talkPreview; }
@@ -83,7 +86,7 @@ static void initPalette() {
   C_TEXT     = tft.color565(236, 236, 236);
   C_MUTED    = tft.color565(150, 150, 158);
   C_FAINT    = tft.color565(70, 70, 78);
-  C_ORANGE   = tft.color565(217, 119, 87);   // Claude orange
+  C_ORANGE   = tft.color565(217, 119, 87);   // the deck's own accent
   C_ORANGE_D = tft.color565(172, 84, 58);
   C_ORANGE_H = tft.color565(240, 158, 128);
   C_KEYCAP   = tft.color565(254, 93, 3);     // the PlayDeck's orange keys: Melty's feet, confetti
@@ -105,9 +108,19 @@ static uint16_t lerpColor(uint16_t a, uint16_t b, float t) {
   return ((int)(ar + (br - ar) * t) << 11) | ((int)(ag + (bg - ag) * t) << 5) | (int)(ab + (bb - ab) * t);
 }
 
-static uint16_t stateColor(SessionState s) {
-  switch (s) {
-    case ST_THINKING: return C_ORANGE;
+static uint16_t agentColor(int i) {
+  const Agent& a = agents[i];
+  return tft.color565(a.r, a.g, a.b);
+}
+static const char* agentName(const Session* s) {
+  return agents[s ? s->agent : max<int>(0, selectedAgent)].name;
+}
+// With one assistant its name would only take space
+static bool severalAgents() { return agentsOn() > 1; }
+
+static uint16_t stateColor(const Session& s) {
+  switch (s.state) {
+    case ST_THINKING: return agentColor(s.agent);
     case ST_TOOL:     return C_BLUE;
     case ST_WAITING:  return C_YELLOW;
     case ST_DONE:     return C_GREEN;
@@ -399,7 +412,7 @@ static void drawConfetti(uint32_t t) {
   }
 }
 
-static void drawPetStage(SessionState state) {
+static void drawPetStage(SessionState state, uint16_t accent) {
   uint32_t t;
   PetMood m = currentMood(state, t);
   PetPose pose = petPose(m, t);
@@ -408,7 +421,7 @@ static void drawPetStage(SessionState state) {
 
   switch (m) {
     case MOOD_THINKING: {
-      spinner(88, 52, 10, t * 0.36f, C_ORANGE);
+      spinner(88, 52, 10, t * 0.36f, accent);
       int dots = (t / 300) % 4;  // thought dots rise from the head towards the spark
       if (dots > 0) circle(80, 78, 2, C_FAINT);
       if (dots > 1) circle(84, 69, 3, C_MUTED);
@@ -476,10 +489,49 @@ static void gauge(int x, int y, int w, const char* label, int pct, uint32_t rese
   }
 }
 
-static void usageRow(int y, int ctxPct, int ctxK) {
-  gauge(12, y, 88, "CONTEXT", ctxPct, 0, ctxK);
-  gauge(116, y, 88, "5H LIMIT", usage.pct5h, usage.reset5hAt);
-  gauge(220, y, 88, "7 DAYS", usage.pct7d, usage.reset7dAt);
+static void usageRow(int y, const Session* s) {
+  gauge(12, y, 88, "CONTEXT", s->ctxPct, 0, s->ctxK);
+  const Limit* l = agents[s->agent].limits;
+  bool cost = s->costUsd >= 0 && !l[0].label[0];  // no plan limits: show what the session cost
+  if (cost) {
+    char buf[16];
+    snprintf(buf, sizeof(buf), "$%.2f", s->costUsd);
+    text("COST", 116, y, &fonts::DejaVu9, C_MUTED);
+    text(buf, 116, y + 13, &fonts::DejaVu12, C_TEXT);
+  }
+  for (int i = 0; i < 2; i++) {
+    if (l[i].label[0]) gauge(116 + i * 104, y, 88, l[i].label, l[i].pct, l[i].resetAt);
+  }
+}
+
+static void showNote(int btn, const char* s) {
+  noteBtn = btn;
+  copyStr(noteText, sizeof(noteText), s);
+  noteUntil = max<uint32_t>(1, deckMillis() + 2500);
+  uiDirty = true;
+}
+
+// Another assistant, not the one shown, that waits for the user; -1 if none
+static int waitingElsewhere() {
+  if (selectedAgent < 0) return -1;
+  for (int i = 0; i < MAX_AGENTS; i++) {
+    bool needsYou;
+    if (i != selectedAgent && agentSessions(i, &needsYou) && needsYou) return i;
+  }
+  return -1;
+}
+
+// Up to three small button hints spread over the 190 px under the bubble
+struct SmallHint { int btn; const char* label; uint16_t color; };
+static void smallHints(const SmallHint* h, int n) {
+  int w[3], total = 0;
+  for (int i = 0; i < n; i++) { w[i] = PICTO + 3 + textWidth(h[i].label, &fonts::DejaVu9); total += w[i]; }
+  int gap = n > 1 ? (BUB_W - total) / (n - 1) : 0, x = BUB_X;
+  for (int i = 0; i < n; i++) {
+    pictogram(x, 128, h[i].btn, h[i].color);
+    text(h[i].label, x + PICTO + 3, 134, &fonts::DejaVu9, h[i].color);
+    x += w[i] + gap;
+  }
 }
 
 static Session* focused() {
@@ -491,7 +543,7 @@ static void drawHome() {
   Session* s = focused();
   if (!s) return;
   uint32_t now = deckMillis();
-  uint16_t sc = stateColor(s->state);
+  uint16_t sc = stateColor(*s), accent = agentColor(s->agent);
 
   // Header: state pill, project, session dots, time in state
   const char* label = stateLabel(s->state);
@@ -504,42 +556,51 @@ static void drawHome() {
   int ew = textWidth(buf, &fonts::DejaVu12);
   text(buf, 310, 10, &fonts::DejaVu12, C_MUTED, TR);
 
-  int n = sessionCount();
+  int n = shownSessions();
   int dotsW = n > 1 ? n * 10 + 6 : 0;
   int px = 10 + pw + 10;
   int projMax = 310 - ew - 10 - dotsW - px;
-  const char* proj = s->project[0] ? s->project : "Claude Code";
+  const char* proj = s->project[0] ? s->project : agentName(s);
   textFit(proj, px, 10, projMax, &fonts::DejaVu12, C_TEXT);
   if (n > 1) {
     int dx = px + min(textWidth(proj, &fonts::DejaVu12), projMax) + 10;
     int idx = 0;
     for (int i = 0; i < MAX_SESSIONS; i++) {
-      if (!sessions[i].used) continue;
+      if (!sessionShown(sessions[i])) continue;
       circle(dx + idx * 10 + 3, 16, 3, i == focusedSession ? C_TEXT : C_FAINT);
       idx++;
     }
   }
 
   // Pet + what it's doing
-  drawPetStage(s->state);
+  drawPetStage(s->state, accent);
   speechBubble(BUB_X, BUB_Y, BUB_W, BUB_H, 98);
   if (talkingNow()) {
     circle(BUB_X + 20, BUB_Y + 21, 6, C_RED);
     text("Listening...", BUB_X + 34, BUB_Y + 12, &fonts::DejaVu18, C_TEXT);
-    textBlock(s->ui == UI_VSCODE ? "Speak now. Keep the Claude panel focused."
-                                 : "Speak now. Keep the terminal focused.",
-              BUB_X + 12, BUB_Y + 40, BUB_W - 24, 17, 2, &fonts::DejaVu12, C_MUTED);
+    snprintf(buf, sizeof(buf), "Speak now. Keep %s focused.", s->ui == UI_VSCODE ? agentName(s) : "the terminal");
+    textBlock(buf, BUB_X + 12, BUB_Y + 40, BUB_W - 24, 17, 2, &fonts::DejaVu12, C_MUTED);
   } else {
-    bool quiet = s->state == ST_IDLE;
-    textBlock(s->activity[0] ? s->activity : "...", BUB_X + 12, BUB_Y + 10, BUB_W - 24, 17, 4,
-              &fonts::DejaVu12, quiet ? C_MUTED : C_TEXT);
+    bool quiet = s->state == ST_IDLE, named = severalAgents();
+    if (named) {  // first line: whose session this is, and whether another one waits
+      text(agentName(s), BUB_X + 12, BUB_Y + 8, &fonts::DejaVu9, accent);
+      int other = waitingElsewhere();
+      if (other >= 0) {
+        snprintf(buf, sizeof(buf), "%s waits", agents[other].name);
+        int x = BUB_X + BUB_W - 12;
+        circle(x - textWidth(buf, &fonts::DejaVu9) - 7, BUB_Y + 13, 3, C_YELLOW);
+        text(buf, x, BUB_Y + 8, &fonts::DejaVu9, C_YELLOW, TR);
+      }
+    }
+    textBlock(s->activity[0] ? s->activity : "...", BUB_X + 12, BUB_Y + (named ? 25 : 10), BUB_W - 24, 17,
+              named ? 3 : 4, &fonts::DejaVu12, quiet ? C_MUTED : C_TEXT);
   }
 
-  // Under the bubble (x 122..311, y 128..149): talk state, a command waiting for Claude, or hints
+  // Under the bubble (x 122..311, y 128..149): talk state, a prompt waiting to be fetched, or hints
   if (talkingNow()) {
     buttonHint(BUB_X, 128, BTN_TALK, "Release to stop", C_RED);
-  } else if ((int32_t)(talkNoteUntil - now) > 0) {
-    buttonHint(BUB_X, 128, BTN_TALK, "Talk needs USB to the Mac", C_RED);
+  } else if (noteUntil && (int32_t)(noteUntil - now) > 0) {
+    buttonHint(BUB_X, 128, noteBtn, noteText, C_RED);
   } else if (talkSendUntil) {
     buttonHint(BUB_X, 128, BTN_SEND, "Send", C_GREEN);
     buttonHint(BUB_X + 80, 128, BTN_TALK, "Hold: more", C_FAINT);
@@ -548,26 +609,24 @@ static void drawHome() {
     snprintf(buf, sizeof(buf), "Queued: %s", s->pendingCmd);
     textFit(buf, BUB_X + PICTO + 7, 132, BUB_W - PICTO - 7, &fonts::DejaVu12, C_YELLOW);
   } else {
+    // What the buttons do here. Talk also works while it's busy, unlabelled.
     bool busy = s->state == ST_THINKING || s->state == ST_TOOL;
-    if (!kbReady()) {
-      buttonHint(BUB_X, 128, BTN_SEND, "Send to Claude", C_FAINT);
-    } else if (busy) {  // Send / Talk / Stop (Talk and Stop are held)
-      // three compact hints spread over the 190 px under the bubble
-      // While Claude works: Send (queues), Stop (hold) and the game. Talk still works, unlabelled.
-      struct { int btn; const char* label; uint16_t c; } h[3] = {
-        {BTN_SEND, "Send", C_FAINT}, {BTN_STOP, "Stop", stopDownAt ? C_RED : C_FAINT},
-        {BTN_GAME, "Game", C_FAINT}};
-      int w[3], total = 0;
-      for (int i = 0; i < 3; i++) { w[i] = PICTO + 3 + textWidth(h[i].label, &fonts::DejaVu9); total += w[i]; }
-      int gap = (BUB_W - total) / 2, x = BUB_X;
-      for (int i = 0; i < 3; i++) {
-        pictogram(x, 128, h[i].btn, h[i].c);
-        text(h[i].label, x + PICTO + 3, 134, &fonts::DejaVu9, h[i].c);
-        x += w[i] + gap;
-      }
+    const Agent& a = agents[s->agent];
+    bool talk = kbReady() && a.talk[s->ui].code, stop = kbReady() && a.stop[s->ui].code;
+    SmallHint h[3];
+    int n = 0;
+    if (s->canSend) h[n++] = {BTN_SEND, "Send", C_FAINT};
+    if (busy) {
+      if (stop) h[n++] = {BTN_STOP, "Stop", backDownAt ? C_RED : C_FAINT};
+      h[n++] = {BTN_GAME, "Game", C_FAINT};
+      smallHints(h, n);
+    } else if (severalAgents()) {
+      if (talk) h[n++] = {BTN_TALK, "Talk", C_FAINT};
+      h[n++] = {BTN_BACK, "Switch", C_FAINT};
+      smallHints(h, n);
     } else {
-      buttonHint(BUB_X, 128, BTN_SEND, "Send", C_FAINT);
-      buttonHint(BUB_X + 80, 128, BTN_TALK, "Hold: talk", C_FAINT);
+      if (s->canSend) buttonHint(BUB_X, 128, BTN_SEND, talk ? "Send" : "Send a prompt", C_FAINT);
+      if (talk) buttonHint(BUB_X + 80, 128, BTN_TALK, "Hold: talk", C_FAINT);
     }
   }
 
@@ -577,7 +636,7 @@ static void drawHome() {
   if (s->tasksTotal > 0) {
     rrect(62, 163, 200, 8, 4, C_PANEL);
     int fw = 200 * s->tasksDone / s->tasksTotal;
-    if (fw > 0) rrect(62, 163, max(fw, 8), 8, 4, C_ORANGE);
+    if (fw > 0) rrect(62, 163, max(fw, 8), 8, 4, accent);
     snprintf(buf, sizeof(buf), "%d/%d", s->tasksDone, s->tasksTotal);
     text(buf, 308, 160, &fonts::DejaVu12, C_TEXT, TR);
     const char* current = nullptr;
@@ -585,7 +644,7 @@ static void drawHome() {
       if (s->tasks[i].status == TASK_ACTIVE) { current = s->tasks[i].text; break; }
     }
     if (current) {
-      rect(14, 182, 6, 6, C_ORANGE);
+      rect(14, 182, 6, 6, accent);
       textFit(current, 26, 178, 282, &fonts::DejaVu12, C_TEXT);
     } else if (s->tasksDone == s->tasksTotal) {
       textFit("All tasks complete", 26, 178, 282, &fonts::DejaVu12, C_MUTED);
@@ -594,7 +653,7 @@ static void drawHome() {
     text("no task list", 62, 160, &fonts::DejaVu12, C_FAINT);
   }
 
-  usageRow(198, s->ctxPct, s->ctxK);
+  usageRow(198, s);
 }
 
 // ---------------------------------------------------------------------------
@@ -617,11 +676,15 @@ static void drawClock() {
     text(buf, SCREEN_W / 2, 14, &fonts::DejaVu40, C_TEXT, TC);
     strftime(buf, sizeof(buf), "%a %d %b", &tmv);
     char line[64];
-    snprintf(line, sizeof(line), "%s  -  no sessions", buf);
+    if (selectedAgent >= 0) snprintf(line, sizeof(line), "%s  -  no %s sessions", buf, agents[selectedAgent].name);
+    else snprintf(line, sizeof(line), "%s  -  no sessions", buf);
     if (oldCodeSeen()) text("Reconnect: run /playdeck:setup", SCREEN_W / 2, 66, &fonts::DejaVu12, C_YELLOW, TC);
-    else text(line, SCREEN_W / 2, 66, &fonts::DejaVu12, C_MUTED, TC);
+    else if (waitingElsewhere() >= 0) {
+      snprintf(line, sizeof(line), "%s needs you", agents[waitingElsewhere()].name);
+      text(line, SCREEN_W / 2, 66, &fonts::DejaVu12, C_YELLOW, TC);
+    } else text(line, SCREEN_W / 2, 66, &fonts::DejaVu12, C_MUTED, TC);
   } else {
-    text("Waiting for Claude Code", SCREEN_W / 2, 18, &fonts::DejaVu18, C_TEXT, TC);
+    text("Waiting for your computer", SCREEN_W / 2, 18, &fonts::DejaVu18, C_TEXT, TC);
     char buf[64];
     snprintf(buf, sizeof(buf), "%s.local  /  %s", DECK_HOSTNAME, netIP().c_str());
     text(buf, SCREEN_W / 2, 50, &fonts::DejaVu12, C_MUTED, TC);
@@ -641,11 +704,12 @@ static void drawClock() {
   }
   bitmap(CLK_TX, CLK_TY, TOASTER_BITS, TOASTER_W, TOASTER_H, C_TEXT);
   if (clockValid()) buttonHint(12, 96, BTN_GAME, "Bug Hop", C_FAINT);
+  if (clockValid() && severalAgents()) buttonHint(12, 124, BTN_BACK, "Switch", C_FAINT);
 }
 
 // ---------------------------------------------------------------------------
 // Bug Hop (game.cpp has the rules)
-//   bar y 0..27 (title, score) | Claude line y 32..50 | playfield y 52..239, ground y 206
+//   bar y 0..27 (title, score) | session line y 32..50 | playfield y 52..239, ground y 206
 // ---------------------------------------------------------------------------
 static const char* const PIX_BEETLE[6] = {  // round shell split down the middle
   "..X...X..",
@@ -682,17 +746,17 @@ static void drawGame() {
   snprintf(buf, sizeof(buf), "best %u", game.best);
   text(buf, 310 - sw - 10, 9, &fonts::DejaVu12, C_MUTED, TR);
 
-  // What Claude is doing: a quiet line, a banner when it needs you
+  // What the assistant is doing: a quiet line, a banner when it needs you
   Session* s = focused();
   if (s) {
     bool done = s->state == ST_DONE, waiting = s->state == ST_WAITING || s->state == ST_ERROR;
     if (done || waiting) {
       uint16_t c = done ? C_GREEN : C_YELLOW;
       rrect(8, 31, 304, 20, 6, c);
-      text(done ? "Claude is done - BACK to see" : "Claude needs you - BACK to see", 160, 35,
-           &fonts::DejaVu12, C_BG, TC);
+      snprintf(buf, sizeof(buf), done ? "%s is done - BACK to see" : "%s needs you - BACK to see", agentName(s));
+      text(buf, 160, 35, &fonts::DejaVu12, C_BG, TC);
     } else {
-      uint16_t c = stateColor(s->state);
+      uint16_t c = stateColor(*s);
       const char* label = stateLabel(s->state);
       int pw = textWidth(label, &fonts::DejaVu9) + 12;
       rrect(12, 34, pw, 14, 7, c);
@@ -761,6 +825,7 @@ static void drawGame() {
 // ---------------------------------------------------------------------------
 static void drawTasks() {
   Session* s = focused();
+  char buf[48];
   text("Tasks", 12, 8, &fonts::DejaVu18, C_TEXT);
   uint32_t t;
   PetMood m = currentMood(s ? s->state : ST_IDLE, t);
@@ -772,12 +837,12 @@ static void drawTasks() {
 
   if (!s || s->taskCount == 0) {
     text("No task list yet", SCREEN_W / 2, 90, &fonts::DejaVu18, C_TEXT, TC);
-    text("Claude shows one when it plans", SCREEN_W / 2, 122, &fonts::DejaVu12, C_MUTED, TC);
+    snprintf(buf, sizeof(buf), "%s shows one when it plans", agentName(s));
+    text(buf, SCREEN_W / 2, 122, &fonts::DejaVu12, C_MUTED, TC);
     text("multi-step work", SCREEN_W / 2, 140, &fonts::DejaVu12, C_MUTED, TC);
     knobHint(12, 214, KNOB_PRESS, "back", C_MUTED);
     return;
   }
-  char buf[48];
   snprintf(buf, sizeof(buf), "%d/%d done", s->tasksDone, s->tasksTotal);
   text(buf, 310, 12, &fonts::DejaVu12, C_MUTED, TR);
 
@@ -794,7 +859,7 @@ static void drawTasks() {
       wideLine(17, y + 7, 19, y + 10, 0.8f, C_BG);
       wideLine(19, y + 10, 23, y + 4, 0.8f, C_BG);
     } else if (tk.status == TASK_ACTIVE) {
-      circle(20, y + 7, 6, C_ORANGE);
+      circle(20, y + 7, 6, agentColor(s->agent));
     } else {
       ring(20, y + 7, 6, 2, C_MUTED);
     }
@@ -815,7 +880,8 @@ static void drawTasks() {
 // ---------------------------------------------------------------------------
 static void drawApproval(Permission* p) {
   uint32_t now = deckMillis();
-  rect(0, 0, SCREEN_W, 34, C_ORANGE);
+  uint16_t accent = agentColor(p->agent);
+  rect(0, 0, SCREEN_W, 34, accent);
   text("Approve?", 12, 8, &fonts::DejaVu18, C_BG);
 
   int queued = 0;
@@ -827,7 +893,7 @@ static void drawApproval(Permission* p) {
   }
   int32_t total = (int32_t)p->timeoutS * 1000;
   int32_t left = max<int32_t>(0, total - (int32_t)(now - p->createdAt));
-  ring(288, 17, 12, 3, C_ORANGE_D);
+  ring(288, 17, 12, 3, lerpColor(accent, C_BG, 0.3f));
   arc(288, 17, 10, 12, -90, -90 + 360.0f * left / max<int32_t>(1, total), C_BG);
   snprintf(buf, sizeof(buf), "%ld", (long)((left + 999) / 1000));
   text(buf, 288, 17, &fonts::DejaVu9, C_BG, MC);
@@ -841,7 +907,13 @@ static void drawApproval(Permission* p) {
   if ((t / 300) % 2 == 0) petPixmap(PIX_BANG, 6, 262, 42, 3, C_YELLOW);
 
   textFit(p->tool, 12, 42, 190, &fonts::DejaVu18, C_TEXT);
-  textFit(p->project, 12, 64, 190, &fonts::DejaVu12, C_MUTED);
+  int px = 12;
+  if (severalAgents() || p->agent) {  // who is asking
+    const char* name = agents[p->agent].name;
+    text(name, px, 64, &fonts::DejaVu12, accent);
+    px += textWidth(name, &fonts::DejaVu12) + 8;
+  }
+  textFit(p->project, px, 64, 202 - px, &fonts::DejaVu12, C_MUTED);
 
   const int LINE_H = 16, Y0 = 84, VISIBLE = 5;
   int lines = wrapText(p->detail, 288, &fonts::DejaVu12);
@@ -864,7 +936,7 @@ static void drawApproval(Permission* p) {
     {BTN_ALLOW, "Allow", C_GREEN, true},
     {BTN_ALWAYS, "Allow for session", C_GREEN, p->canAlways},
     {BTN_DENY, "Deny", C_RED, true},
-    {BTN_DEFER, "Terminal", C_MUTED, true},
+    {BTN_DEFER, "On computer", C_MUTED, true},
   };
   for (auto& h : hints) {
     if (!h.show) continue;
@@ -875,16 +947,18 @@ static void drawApproval(Permission* p) {
 }
 
 // ---------------------------------------------------------------------------
-// Send to Claude: pick a prompt with the knob. The helper's background waiter
-// fetches it and wakes Claude (right away when idle, after the turn when busy).
+// Send: pick a prompt with the knob. The helper on the computer fetches it and passes it
+// on (right away when the assistant is idle, after the turn when busy).
 //   title y 8..30 | rows y 42..191 (6 x 25) | status y 196 | hints y 214..232
 // ---------------------------------------------------------------------------
 static int sendItemCount(Session* s) { return sessionPromptCount(s) + (s && s->pendingCmd[0] ? 1 : 0); }
 
 static void drawSend() {
   Session* s = focused();
-  text("Send to Claude", 12, 8, &fonts::DejaVu18, C_TEXT);
-  if (s) textFit(s->project, 310, 12, 120, &fonts::DejaVu12, C_MUTED, TR);
+  char title[32];
+  snprintf(title, sizeof(title), "Send to %s", agentName(s));
+  text(title, 12, 8, &fonts::DejaVu18, C_TEXT);
+  if (s) textFit(s->project, 310, 12, 290 - textWidth(title, &fonts::DejaVu18), &fonts::DejaVu12, C_MUTED, TR);
   rect(12, 34, 296, 1, C_PANEL);
 
   bool queued = s && s->pendingCmd[0];
@@ -898,15 +972,15 @@ static void drawSend() {
     bool sel = i == sendSel;
     if (sel) {
       rrect(8, y, 304, 22, 6, C_PANEL);
-      rect(8, y + 4, 3, 14, C_ORANGE);
+      rect(8, y + 4, 3, 14, (s ? agentColor(s->agent) : C_ORANGE));
     }
     bool fromProject = s && i - (queued ? 1 : 0) >= 0 && i - (queued ? 1 : 0) < s->projPromptCount;
-    if (fromProject) circle(15, y + 11, 2, C_ORANGE);  // from the project's .claude/playdeck.json
+    if (fromProject) circle(15, y + 11, 2, (s ? agentColor(s->agent) : C_ORANGE));  // from the project's .claude/playdeck.json
     textFit(label, 22, y + 5, 282, &fonts::DejaVu12,
             (queued && i == 0) ? C_YELLOW : sel ? C_TEXT : C_MUTED);
   }
   if (s && (s->state == ST_THINKING || s->state == ST_TOOL)) {
-    text("Claude is busy: it gets this when the turn ends", 12, 196, &fonts::DejaVu9, C_FAINT);
+    text("Busy: it gets this when the turn ends", 12, 196, &fonts::DejaVu9, C_FAINT);
   }
   knobHint(12, 214, KNOB_TURN, "choose", C_MUTED);
   knobHint(96, 214, KNOB_PRESS, "send", C_MUTED);
@@ -929,6 +1003,55 @@ static void sendSelected() {
 }
 
 // ---------------------------------------------------------------------------
+// Assistants: whose sessions the deck shows. Short press of BACK on the home or clock
+// screen. Approvals from every assistant always come up, whatever is chosen here.
+//   title y 8..30 | rows y 42..191 (6 x 25) | note y 196 | hints y 214..232
+// ---------------------------------------------------------------------------
+// Row 0 is "All", then the connected ones. Returns the index in agents[], or -1.
+static int agentOfRow(int row) {
+  if (row <= 0) return -1;
+  for (int i = 0; i < MAX_AGENTS; i++) if (agents[i].id[0] && agents[i].on && --row == 0) return i;
+  return -1;
+}
+
+static void openAgents() {
+  screen = SCR_AGENTS;
+  agentSel = 0;
+  for (int r = 1; r <= agentsOn(); r++) if (agentOfRow(r) == selectedAgent) agentSel = r;
+}
+
+static void drawAgents() {
+  text("Assistants", 12, 8, &fonts::DejaVu18, C_TEXT);
+  rect(12, 34, 296, 1, C_PANEL);
+  int n = agentsOn() + 1;
+  agentSel = constrain(agentSel, 0, n - 1);
+  const int ROWS = 6, ROW_H = 25, Y0 = 42;
+  int first = constrain(agentSel - ROWS + 1, 0, max(0, n - ROWS));
+  for (int r = 0; r < ROWS && first + r < n; r++) {
+    int row = first + r, y = Y0 + r * ROW_H, a = agentOfRow(row);
+    uint16_t c = a < 0 ? C_TEXT : agentColor(a);
+    bool sel = row == agentSel, needsYou;
+    if (sel) {
+      rrect(8, y, 304, 22, 6, C_PANEL);
+      rect(8, y + 4, 3, 14, c);
+    }
+    if (a >= 0) circle(24, y + 11, 5, c);
+    else for (int i = 0; i < 4; i++) rect(19 + (i % 2) * 6, y + 6 + (i / 2) * 6, 4, 4, c);
+    text(a < 0 ? "All" : agents[a].name, 38, y + 5, &fonts::DejaVu12, sel ? C_TEXT : C_MUTED);
+    char buf[24];
+    int count = agentSessions(a, &needsYou);
+    if (needsYou) copyStr(buf, sizeof(buf), "Needs you");
+    else if (count) snprintf(buf, sizeof(buf), "%d session%s", count, count == 1 ? "" : "s");
+    else copyStr(buf, sizeof(buf), "no sessions");
+    text(buf, 302, y + 5, &fonts::DejaVu12, needsYou ? C_YELLOW : count ? C_TEXT : C_FAINT, TR);
+  }
+  if (n <= 2) text("Connect more of them on the computer: see the guide", 12, 196, &fonts::DejaVu9, C_FAINT);
+  knobHint(12, 214, KNOB_TURN, "choose", C_MUTED);
+  knobHint(96, 214, KNOB_PRESS, "show", C_MUTED);
+  buttonHint(176, 214, BTN_BACK, "back", C_MUTED);
+}
+
+// ---------------------------------------------------------------------------
 // Pairing
 // ---------------------------------------------------------------------------
 // Pet on the pairing and status screens: zone x 248..303, y 162..205 (hints start at y 212)
@@ -941,8 +1064,8 @@ static void cornerPet(PetMood mood) {
 }
 
 static void drawPair() {
-  text("Pair with Claude Code", 12, 10, &fonts::DejaVu18, C_TEXT);
-  text("In Claude Code run:", 12, 42, &fonts::DejaVu12, C_MUTED);
+  text("Pair with your computer", 12, 10, &fonts::DejaVu18, C_TEXT);
+  text("In Claude Code run (others: see the guide):", 12, 42, &fonts::DejaVu12, C_MUTED);
   rrect(8, 60, 304, 26, 6, C_PANEL);
   text("/playdeck:setup", 16, 66, &fonts::DejaVu12, C_TEXT);
 
@@ -977,7 +1100,7 @@ static void statusRow(int row, uint16_t dot, const char* label, const char* valu
 
 enum TestResult : uint8_t { TEST_NONE, TEST_WAITING, TEST_OK, TEST_OLD_CODE, TEST_NO_ANSWER };
 
-// An open Claude Code session calls the deck every few seconds, so a test only has to
+// An open session calls the deck every few seconds, so a test only has to
 // watch for the next signed request.
 static TestResult testResult(uint32_t& ms) {
   if (!testStart) return TEST_NONE;
@@ -1005,8 +1128,13 @@ static void drawStatus() {
   bool live = heard && now - heard < 20000;
   // Silence is normal with no session open
   statusRow(0, live ? C_GREEN : n ? C_YELLOW : C_FAINT, "Computer", heard ? buf : "not heard since start");
-  if (n) snprintf(buf, sizeof(buf), "%d session%s", n, n == 1 ? "" : "s");
-  statusRow(1, n ? C_GREEN : C_FAINT, "Claude", n ? buf : "no open sessions");
+  if (n) {
+    int len = snprintf(buf, sizeof(buf), "%d: ", n);
+    for (int i = 0, k = 0; i < MAX_AGENTS && len < (int)sizeof(buf); i++) {
+      if (agentSessions(i)) len += snprintf(buf + len, sizeof(buf) - len, k++ ? ", %s" : "%s", agents[i].name);
+    }
+  }
+  statusRow(1, n ? C_GREEN : C_FAINT, "Sessions", n ? buf : "none open");
   snprintf(buf, sizeof(buf), "%s  %s", netIP().c_str(), netSSID());
   statusRow(2, C_GREEN, "WiFi", buf);
   statusRow(3, kbReady() ? C_GREEN : C_FAINT, "USB", kbReady() ? "connected" : "off (talk and stop need it)");
@@ -1032,10 +1160,10 @@ static void drawStatus() {
     msg = "Old code in use: run /playdeck:setup";
     mc = C_YELLOW;
   } else if (test == TEST_NO_ANSWER) {
-    bool busy = false;  // no listener runs while Claude works on a prompt sent from the deck
+    bool busy = false;  // Claude Code is quiet while it works on a prompt sent from the deck
     for (const Session& s : sessions) busy |= s.used && (s.state == ST_THINKING || s.state == ST_TOOL);
-    msg = busy ? "Claude is busy: test again later"
-        : n ? "No answer: run /playdeck:setup" : "No answer: is Claude Code open?";
+    msg = busy ? "Busy working: test again later"
+        : n ? "No answer: run /playdeck:setup" : "No answer: is a session open?";
     mc = C_YELLOW;
   }
   if (msg) text(msg, 12, 134, &fonts::DejaVu12, mc);
@@ -1070,7 +1198,7 @@ static void drawPing() {
   pose.spark = SPARK_NONE;
   petDraw(118, 42, PET_B, pose);
   text("Hello!", SCREEN_W / 2, 126, &fonts::DejaVu24, C_TEXT, TC);
-  textFit(pingFrom[0] ? pingFrom : "Claude Code", SCREEN_W / 2, 160, 296, &fonts::DejaVu18, C_ORANGE, TC);
+  textFit(pingFrom[0] ? pingFrom : "Your computer", SCREEN_W / 2, 160, 296, &fonts::DejaVu18, C_ORANGE, TC);
   circle(112, 200, 4, C_GREEN);
   text("Connected", 124, 193, &fonts::DejaVu12, C_GREEN);
 }
@@ -1197,6 +1325,7 @@ static View currentView() {
   if (screen == SCR_TASKS) return V_TASKS;
   if (screen == SCR_SEND && focused()) return V_SEND;
   if (screen == SCR_GAME) return V_GAME;
+  if (screen == SCR_AGENTS) return V_AGENTS;
   return focused() ? V_HOME : V_CLOCK;
 }
 
@@ -1232,6 +1361,7 @@ static void drawView(View v) {
     case V_GAME:       drawGame(); break;
     case V_STATUS:     drawStatus(); break;
     case V_PING:       drawPing(); break;
+    case V_AGENTS:     drawAgents(); break;
   }
 }
 
@@ -1291,9 +1421,9 @@ const char* uiDebugCommand(const char* line) {
     forcedT = got >= 3 ? n : -1;
     snprintf(result, sizeof(result), "mood %s", m == MOOD_COUNT ? "off" : moodName(m));
   } else if (!strcmp(cmd, "screen")) {
-    static const char* const NAMES[] = {"boot", "approval", "setup", "connecting", "pair", "tasks", "home", "clock", "send", "game", "status", "ping"};
+    static const char* const NAMES[] = {"boot", "approval", "setup", "connecting", "pair", "tasks", "home", "clock", "send", "game", "status", "ping", "agents"};
     forcedView = -1;
-    for (int i = 1; i < 12; i++) if (!strcmp(arg, NAMES[i])) forcedView = i;
+    for (int i = 1; i < 13; i++) if (!strcmp(arg, NAMES[i])) forcedView = i;
     snprintf(result, sizeof(result), "screen %s", forcedView < 0 ? "auto" : NAMES[forcedView]);
   } else if (!strcmp(cmd, "heap")) {
     snprintf(result, sizeof(result), "free %lu min %lu block %lu", (unsigned long)ESP.getFreeHeap(),
@@ -1418,7 +1548,11 @@ static void openStatus() {
 void uiHandleInput(const InputEvent& e) {
   // Releases only matter for hold-to-talk, wherever the screen is by then
   if (e.type == IN_BUTTON_UP) {
-    if (e.value == BTN_STOP && stopDownAt) { stopDownAt = 0; uiDirty = true; }
+    if (e.value == BTN_BACK && backDownAt) {  // let go before STOP_HOLD_MS: a short press
+      backDownAt = 0;
+      if (screen == SCR_HOME && !frontPermission()) openAgents();
+      uiDirty = true;
+    }
     if (e.value == BTN_TALK && kbTalking()) {
       kbTalkStop();
       talkSendUntil = deckMillis() + TALK_SEND_MS;
@@ -1501,19 +1635,23 @@ void uiHandleInput(const InputEvent& e) {
         if (kbPressEnter()) react(MOOD_HAPPY, 1200);
         break;
       }
-      if (e.type == IN_BUTTON && e.value == BTN_SEND && focused()) { screen = SCR_SEND; sendSel = 0; }
+      if (e.type == IN_BUTTON && e.value == BTN_SEND && focused()) {
+        if (focused()->canSend) { screen = SCR_SEND; sendSel = 0; }
+        else showNote(BTN_SEND, "Can't send to this one");
+      }
       if (e.type == IN_BUTTON && e.value == BTN_GAME) {
         screen = SCR_GAME;
         if (game.phase == GAME_OVER) gameReset();
         break;
       }
-      if (e.type == IN_BUTTON && e.value == BTN_STOP && focused() && kbReady()) {
-        stopDownAt = deckMillis();  // fires in uiLoop after STOP_HOLD_MS
+      if (e.type == IN_BUTTON && e.value == BTN_BACK) {
+        backDownAt = max<uint32_t>(1, deckMillis());  // short: switch (above). Held: stop, in uiLoop
       }
       if (e.type == IN_BUTTON && e.value == BTN_TALK && focused()) {
         talkSendUntil = 0;
-        if (!kbTalkStart(focused()->ui)) {
-          talkNoteUntil = deckMillis() + 2500;
+        const KeySpec& key = agents[focused()->agent].talk[focused()->ui];
+        if (!kbTalkStart(key)) {
+          showNote(BTN_TALK, key.code ? "Talk needs the USB cable" : "No voice input here");
           react(MOOD_DENIED, 1500);
         }
       }
@@ -1525,6 +1663,14 @@ void uiHandleInput(const InputEvent& e) {
     case SCR_SEND:
       if (e.type == IN_KNOB) sendSel += e.value;
       if (e.type == IN_KNOB_PRESS || (e.type == IN_BUTTON && e.value == BTN_SEND)) sendSelected();
+      if (e.type == IN_BUTTON && e.value == BTN_BACK) screen = SCR_HOME;
+      break;
+    case SCR_AGENTS:
+      if (e.type == IN_KNOB) agentSel = constrain(agentSel + e.value, 0, agentsOn());
+      if (e.type == IN_KNOB_PRESS || (e.type == IN_BUTTON && e.value == BTN_SEND)) {
+        selectAgent(agentOfRow(agentSel));
+        screen = SCR_HOME;
+      }
       if (e.type == IN_BUTTON && e.value == BTN_BACK) screen = SCR_HOME;
       break;
     case SCR_TASKS:
@@ -1576,22 +1722,27 @@ void uiLoop() {
     tft.setBrightness(BRIGHTNESS_DIM);
   }
 
-  if (stopDownAt && now - stopDownAt >= STOP_HOLD_MS) {  // BACK held: interrupt Claude
-    stopDownAt = 0;
-    if (screen == SCR_HOME && !frontPermission() && kbPressEsc()) react(MOOD_ATTENTION, 1500);
+  if (backDownAt && now - backDownAt >= STOP_HOLD_MS) {  // BACK held: interrupt the assistant
+    backDownAt = 0;
+    Session* s = focused();
+    if (s && screen == SCR_HOME && !frontPermission()) {
+      const KeySpec& key = agents[s->agent].stop[s->ui];
+      if (kbPress(key)) react(MOOD_ATTENTION, 1500);
+      else showNote(BTN_STOP, key.code ? "Stop needs the USB cable" : "Can't stop this one");
+    }
     uiDirty = true;
   }
   if (talkSendUntil && ((int32_t)(talkSendUntil - now) <= 0 || !kbReady())) {
     talkSendUntil = 0;
     uiDirty = true;
   }
-  if (kbReady() != lastKbReady || ((int32_t)(talkNoteUntil - now) <= 0 && talkNoteUntil)) {
+  if (kbReady() != lastKbReady || (noteUntil && (int32_t)(noteUntil - now) <= 0)) {
     lastKbReady = kbReady();
-    if ((int32_t)(talkNoteUntil - now) <= 0) talkNoteUntil = 0;
+    if ((int32_t)(noteUntil - now) <= 0) noteUntil = 0;
     uiDirty = true;
   }
 
-  if (lastCmdTaken != seenCmdTaken) {  // Claude just picked up a command from the deck
+  if (lastCmdTaken != seenCmdTaken) {  // the computer just picked up a prompt from the deck
     seenCmdTaken = lastCmdTaken;
     react(MOOD_DONE, 1500);
   }
