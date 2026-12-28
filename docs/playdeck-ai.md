@@ -150,7 +150,7 @@ Hold LIKE on the home screen, speak, let go, then press PLAY to send it (within 
 
 | Claude Code in | What the deck presses | Set up once |
 |---|---|---|
-| VS Code extension | Cmd+D (Ctrl+D on Windows and Linux) on press and again on release | Click into the Claude panel so it has focus |
+| VS Code extension or desktop app | Cmd+D (Ctrl+D on Windows and Linux) on press and again on release | Click into the Claude panel so it has focus |
 | Terminal | Holds Space while you hold LIKE | Run `/voice hold` (voice needs a claude.ai login) |
 
 The deck picks the key for the session on its screen (the helper reports `CLAUDE_CODE_ENTRYPOINT`). To use other keys, for example after rebinding `voice:pushToTalk`, add to `~/.claude/playdeck/config.json` (sent to the deck when a session starts; `tap` = press at start and at stop, `hold` = held while talking):
@@ -161,7 +161,8 @@ The deck picks the key for the session on its screen (the helper reports `CLAUDE
 
 Notes:
 - The deck has to be plugged into the computer by USB (not just a charger). Without that, LIKE shows "Talk needs USB to the Mac".
-- The keys go to whichever window has focus, so keep Claude focused while you talk.
+- The keys go to whichever window has focus, so keep Claude focused while you talk. Check that the deck shows a session from that same app: it can't see which window you're in. In a browser, Cmd+D or Ctrl+D adds a bookmark, so dictation from the deck doesn't work there.
+- If a terminal only gets spaces, voice is off there: run `/voice hold`.
 - macOS may open the Keyboard Setup Assistant the first time; just close it.
 - A key is never held longer than 5 minutes.
 - Send presses Return in the focused window, so check the transcript before you press it.

@@ -397,6 +397,11 @@ class Gauges(Case):
         self.assertAlmostEqual(self.sent()[0]["h5r"], 3600, delta=5)
         self.assertNotIn("d7r", self.sent()[0])
 
+    def test_the_desktop_app_has_the_dictation_key_of_vs_code(self):
+        for entrypoint, ui in (("claude-vscode", "vscode"), ("claude-desktop", "vscode"), ("cli", "cli"), ("", "cli")):
+            with self.subTest(entrypoint), mock.patch.dict(os.environ, {"CLAUDE_CODE_ENTRYPOINT": entrypoint}):
+                self.assertEqual(self.pd.base_fields({})["ui"], ui)
+
     def test_finds_claude_when_only_an_editor_has_it(self):
         """Hooks get no CLAUDE_CODE_EXECPATH, and VS Code doesn't put claude on PATH."""
         name = "claude.exe" if sys.platform == "win32" else "claude"
