@@ -18,7 +18,7 @@ First public release.
 
 ## Playdeck AI
 
-### 1.1.0 (unreleased)
+### 1.1.0 (2026-12-28)
 
 Works with several coding assistants at once, not only Claude Code. Decks on 1.0.0 keep working with Claude Code and the new plugin.
 

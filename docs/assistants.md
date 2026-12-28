@@ -6,14 +6,14 @@ Playdeck AI started as a companion for Claude Code. From firmware 1.1.0 it works
 
 | | Claude Code | Codex | OpenCode | GitHub Copilot |
 |---|---|---|---|---|
-| Versions | Terminal, VS Code, desktop | Terminal. The desktop app and VS Code extension use the same hooks but haven't been tried yet | OpenCode 2, terminal. The desktop app hasn't been tried yet | Copilot CLI. VS Code and the desktop app haven't been tried yet |
+| Versions | Terminal, VS Code, desktop | Terminal and desktop app. In the desktop app, sessions show; approving on the deck hasn't been tried yet. The VS Code extension uses the same hooks but hasn't been tried yet | OpenCode 2, terminal. The desktop app hasn't been tried yet | Copilot CLI. VS Code and the desktop app haven't been tried yet |
 | Status and time in that state | Yes | Yes | Yes | Yes |
 | Approve and deny on the deck | Yes | Yes | Yes | No, the deck shows when it asks ([why](#github-copilot)) |
 | Allow for session | Yes | Yes, for exactly the same command | Yes, for exactly the same request | No |
 | Task list | Yes | With a setting, see below | With a setting, see below | Yes |
 | Context | Yes | Yes | Yes | Yes |
 | Plan limits | Yes | Yes, with a ChatGPT plan (not tried with a real one yet) | No; shows the session's cost | No |
-| Send prompts from the deck | Yes | Yes | Yes | No |
+| Send prompts from the deck | Yes | Terminal only | Yes | No |
 | Hold to talk | Yes | No | No | No |
 | Stop (hold BACK) | Esc | Esc | Esc twice | Ctrl+C |
 
