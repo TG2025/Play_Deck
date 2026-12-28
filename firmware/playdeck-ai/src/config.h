@@ -26,13 +26,13 @@
 #define BTN_ALLOW   0    // index into the 4 buttons: 0 = BTN_1 ... 3 = BTN_4
 #define BTN_DENY    2
 #define BTN_DEFER   3    // "answer in the terminal instead"
-#define BTN_ALWAYS  1    // "allow for this session" (when Claude Code offers a rule)
+#define BTN_ALWAYS  1    // "allow for this session" (when the assistant offers it)
 
 // Home screen
-#define BTN_SEND    0    // open the "Send to Claude" list
-#define BTN_BACK    2    // leave a list
+#define BTN_SEND    0    // open the list of prompts to send
+#define BTN_BACK    2    // leave a list; on the home / clock screen: switch assistants
 #define BTN_TALK    1    // hold on the home screen: voice dictation (USB keyboard)
-#define BTN_STOP    2    // hold on the home screen: Esc, interrupts Claude (USB keyboard)
+#define BTN_STOP    2    // hold on the home screen: interrupt the assistant (USB keyboard)
 #define STOP_HOLD_MS 800
 #define BTN_GAME    3    // home / clock screen: play Bug Hop
 
@@ -60,7 +60,8 @@ static const char* const BUTTON_LABELS[4] = {"PLAY", "LIKE", "BACK", "SKIP"};
 // ---------------------------------------------------------------------------
 // Limits (no PSRAM — keep these small)
 // ---------------------------------------------------------------------------
-#define MAX_SESSIONS     4
+#define MAX_SESSIONS     8
+#define MAX_AGENTS       10   // coding assistants: Claude Code, Codex, ...
 #define MAX_TASKS        12
 #define MAX_PERMISSIONS  4
 #define MAX_PROMPTS      8

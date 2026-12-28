@@ -10,19 +10,8 @@ static const uint32_t TAP_MS = 30;
 // HID modifier bits
 static const uint8_t M_CTRL = 0x01, M_SHIFT = 0x02, M_ALT = 0x04, M_GUI = 0x08;
 
-struct KeySpec {
-  bool hold;      // true: held while talking; false: tapped at start and at stop
-  uint8_t mods;
-  uint8_t code;   // HID usage id
-};
-
-static KeySpec keys[2] = {
-  {true, 0, 0x2C},       // UI_CLI: hold Space (Claude Code's default push-to-talk key)
-  {false, M_GUI, 0x07},  // UI_VSCODE: tap Cmd+D (claude-vscode.toggleDictation)
-};
-
 static bool talking = false;
-static uint8_t talkUi = 0;
+static KeySpec talkKey = {};
 static uint32_t talkStart = 0;
 
 bool kbMuted = false;
@@ -36,9 +25,12 @@ static void report(uint8_t mods, uint8_t code) {
 }
 
 static void tap(const KeySpec& k) {
-  report(k.mods, k.code);
-  delay(TAP_MS);
-  report(0, 0);
+  for (int i = 0; i < max<int>(1, k.times); i++) {
+    if (i) delay(TAP_MS * 2);
+    report(k.mods, k.code);
+    delay(TAP_MS);
+    report(0, 0);
+  }
 }
 
 void kbBegin() {
@@ -51,13 +43,12 @@ bool kbReady() { return kbMuted || (bool)USB; }
 
 bool kbTalking() { return talking; }
 
-bool kbTalkStart(uint8_t ui) {
+bool kbTalkStart(const KeySpec& key) {
   if (talking) return true;
-  if (!kbReady()) return false;
-  talkUi = ui > UI_VSCODE ? UI_CLI : ui;
-  const KeySpec& k = keys[talkUi];
-  if (k.hold) report(k.mods, k.code);
-  else tap(k);
+  if (!kbReady() || !key.code) return false;
+  talkKey = key;  // the same key ends it, even if the assistant's key changes meanwhile
+  if (key.hold) report(key.mods, key.code);
+  else tap(key);
   talking = true;
   talkStart = millis();
   return true;
@@ -66,19 +57,17 @@ bool kbTalkStart(uint8_t ui) {
 void kbTalkStop() {
   if (!talking) return;
   talking = false;
-  const KeySpec& k = keys[talkUi];
-  if (k.hold) report(0, 0);
-  else tap(k);
+  if (talkKey.hold) report(0, 0);
+  else tap(talkKey);
 }
 
-static bool tapKey(uint8_t code) {
-  if (!kbReady() || talking) return false;
-  tap({false, 0, code});
+bool kbPress(const KeySpec& key) {
+  if (!kbReady() || talking || !key.code) return false;
+  tap(key);
   return true;
 }
 
-bool kbPressEnter() { return tapKey(0x28); }
-bool kbPressEsc() { return tapKey(0x29); }
+bool kbPressEnter() { return kbPress({false, 0, 0x28, 1}); }
 
 void kbLoop() {
   if (talking && (millis() - talkStart > MAX_TALK_MS || !kbReady())) kbTalkStop();
@@ -96,6 +85,7 @@ static int keyCode(const char* name) {
   if (!strcasecmp(name, "space")) return 0x2C;
   if (!strcasecmp(name, "enter") || !strcasecmp(name, "return")) return 0x28;
   if (!strcasecmp(name, "esc") || !strcasecmp(name, "escape")) return 0x29;
+  if (!strcasecmp(name, "backspace")) return 0x2A;
   if (!strcasecmp(name, "tab")) return 0x2B;
   if ((name[0] == 'f' || name[0] == 'F') && n <= 3) {
     int f = atoi(name + 1);
@@ -105,13 +95,14 @@ static int keyCode(const char* name) {
   return -1;
 }
 
-bool kbSetKey(uint8_t ui, const char* spec) {
-  if (ui > UI_VSCODE || !spec) return false;
+bool kbParseKey(const char* spec, KeySpec& key) {
+  if (!spec) return false;
   char buf[40];
   strlcpy(buf, spec, sizeof(buf));
-  KeySpec k = {keys[ui].hold, 0, 0};
+  KeySpec k = {key.hold, 0, 0, 1};
   char* p = buf;
   while (*p == ' ') p++;
+  if (!*p) { key = {}; return true; }
   if (!strncasecmp(p, "hold ", 5)) { k.hold = true; p += 5; }
   else if (!strncasecmp(p, "tap ", 4)) { k.hold = false; p += 4; }
   for (char* tok = strtok(p, "+ "); tok; tok = strtok(nullptr, "+ ")) {
@@ -121,6 +112,7 @@ bool kbSetKey(uint8_t ui, const char* spec) {
              !strcasecmp(tok, "meta")) k.mods |= M_ALT;
     else if (!strcasecmp(tok, "cmd") || !strcasecmp(tok, "command") || !strcasecmp(tok, "super") ||
              !strcasecmp(tok, "gui")) k.mods |= M_GUI;
+    else if ((tok[0] == 'x' || tok[0] == 'X') && tok[1] >= '2' && tok[1] <= '3' && !tok[2]) k.times = tok[1] - '0';
     else {
       int c = keyCode(tok);
       if (c < 0 || k.code) return false;
@@ -128,7 +120,6 @@ bool kbSetKey(uint8_t ui, const char* spec) {
     }
   }
   if (!k.code) return false;
-  if (talking && talkUi == ui) kbTalkStop();
-  keys[ui] = k;
+  key = k;
   return true;
 }
