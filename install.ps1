@@ -50,7 +50,7 @@ function Install-PlayDeckHelper {
       Invoke-WebRequest -UseBasicParsing "$releases/playdeck-ai-v$version/$file" -OutFile $zip
       Invoke-WebRequest -UseBasicParsing "$releases/playdeck-ai-v$version/SHA256SUMS.txt" -OutFile $sums
     } catch {
-      throw "Can't download the helper of release $version (it needs Playdeck AI 1.1.0 or newer): $_"
+      throw "Can't download the helper of release $version (it needs Playdeck AI 1.1.0 or newer). $($_.Exception.Message)"
     }
     $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash
     $wanted = Get-Content -LiteralPath $sums | Where-Object { ($_ -split '\s+')[1] -eq $file } |
@@ -72,4 +72,11 @@ function Install-PlayDeckHelper {
   }
 }
 
-Install-PlayDeckHelper @args
+try {
+  Install-PlayDeckHelper @args
+  $code = $LASTEXITCODE
+} catch {
+  Write-Host $_.Exception.Message -ForegroundColor Red
+  $code = 1
+}
+if ($PSCommandPath) { exit $code }  # run from a file; with iex, exit would close the window

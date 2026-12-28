@@ -352,6 +352,14 @@ class Listener(Case):
         self.assertEqual(got, [("abc", "Run the tests")])
         self.assertFalse(os.path.exists(self.agents.listener_path(self.pd)))
 
+    def test_a_codex_that_cannot_be_watched_leaves_after_a_while(self):
+        live = dict(self.live, pid=None, seen=time.time())
+        self.assertTrue(self.codex.alive(self.pd, live))
+        self.assertFalse(self.codex.alive(self.pd, dict(live, seen=time.time() - self.codex.IDLE_END_S - 1)))
+        with mock.patch.object(sys, "platform", "win32"), mock.patch.object(os, "kill") as kill:
+            self.assertTrue(self.codex.alive(self.pd, dict(live, pid=os.getpid())))
+        kill.assert_not_called()  # it would send Ctrl+C
+
     def test_a_dead_codex_leaves_the_deck(self):
         with mock.patch.object(self.codex, "alive", return_value=False):
             t = self.start()

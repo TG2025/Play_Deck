@@ -203,16 +203,16 @@ def windows_open():
 
 
 def alive(pd, live):
-    if live.get("pid"):
+    if live.get("pid") and sys.platform != "win32":  # there, signal 0 is Ctrl+C
         try:
             os.kill(live["pid"], 0)
         except ProcessLookupError:
             return False
         except OSError:
             pass
-    if live.get("shared"):
-        if live["base"].get("ui") == "cli" and not windows_open():
-            return False
+    if live.get("shared") and live["base"].get("ui") == "cli" and not windows_open():
+        return False
+    if live.get("shared") or not live.get("pid"):  # its process says nothing about this session
         return time.time() - live["seen"] < (BUSY_END_S if live.get("busy") else IDLE_END_S)
     return True
 
