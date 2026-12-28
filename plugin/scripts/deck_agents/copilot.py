@@ -27,8 +27,6 @@ import deck_agents
 ID, NAME, COLOR = "copilot", "Copilot", "D668BA"
 KEYS = {"cli": {"talk": "", "stop": "tap ctrl+c"}, "vscode": {"talk": "", "stop": ""}}
 FIRST_STEPS = "New sessions show on the deck from their first prompt."
-IDLE_END_S = 30 * 60
-BUSY_END_S = 3 * 3600
 EVENTS = ("SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure",
           "PreCompact", "Notification", "ErrorOccurred", "Stop")
 
@@ -124,15 +122,7 @@ def todos(folder):
 
 # --- For the listener --------------------------------------------------------------
 def alive(pd, live):
-    if live.get("pid") and sys.platform != "win32":  # there, signal 0 is Ctrl+C
-        try:
-            os.kill(live["pid"], 0)
-        except ProcessLookupError:
-            return False
-        except OSError:
-            pass
-        return True
-    return time.time() - live["seen"] < (BUSY_END_S if live.get("busy") else IDLE_END_S)
+    return deck_agents.is_alive(live)
 
 
 def watch(pd, live):

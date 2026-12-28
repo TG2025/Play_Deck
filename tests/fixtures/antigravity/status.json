@@ -1,0 +1,56 @@
+{
+ "cwd": "/Users/me/proj",
+ "session_id": "2b75affc-cd3a-4c88-a871-9f5931b0dcc1",
+ "conversation_id": "2b75affc-cd3a-4c88-a871-9f5931b0dcc1",
+ "conversation_title": "All done",
+ "transcript_path": "/Users/me/.gemini/antigravity-cli/brain/2b75affc-cd3a-4c88-a871-9f5931b0dcc1/.system_generated/logs/transcript.jsonl",
+ "model": {
+  "id": "gemini-4-neon-high",
+  "display_name": "Gemini 4 Neon (High)",
+  "effort": "high"
+ },
+ "workspace": {
+  "current_dir": "/Users/me/proj",
+  "project_dir": "/Users/me/proj"
+ },
+ "version": "1.6.4",
+ "context_window": {
+  "total_input_tokens": 16046,
+  "total_output_tokens": 40,
+  "context_window_size": 1048576,
+  "used_percentage": 3.133984375,
+  "remaining_percentage": 96.866015625,
+  "current_usage": {
+   "input_tokens": 20000,
+   "output_tokens": 20,
+   "cache_creation_input_tokens": 0,
+   "cache_read_input_tokens": 0
+  }
+ },
+ "exceeds_200k_tokens": false,
+ "product": "antigravity",
+ "agent_state": "idle",
+ "vcs": {
+  "type": "git"
+ },
+ "sandbox": {
+  "enabled": false
+ },
+ "terminal_width": 130,
+ "email": "someone@example.com",
+ "quota": {
+  "gemini-weekly": {
+   "remaining_fraction": 0.9378,
+   "reset_time": "2026-07-06T07:50:32Z",
+   "reset_in_seconds": 560580
+  },
+  "gemini-5h": {
+   "remaining_fraction": 0.5,
+   "reset_in_seconds": 3600
+  },
+  "other-weekly": {
+   "remaining_fraction": 0.1,
+   "reset_in_seconds": 5
+  }
+ }
+}

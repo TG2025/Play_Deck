@@ -13,24 +13,33 @@ Every message carries "agent"; decks from before protocol 2 don't know it, so co
 the deck for its version first.
 """
 
+import contextlib
 import glob
 import hashlib
 import json
 import os
+import shlex
 import signal
 import subprocess
 import sys
 import time
 
-from . import codex, copilot, opencode
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
-ALL = {m.ID: m for m in (codex, opencode, copilot)}
+from . import antigravity, codex, copilot, grok, opencode
+
+ALL = {m.ID: m for m in (codex, opencode, copilot, grok, antigravity)}
+ALIASES = {"cursor": "grok", "agy": "antigravity", "google": "antigravity"}  # what people may call them
 PROTOCOL = 2
 
 
 def files():
     """What refresh_copy copies, relative to playdeck.py."""
-    return ["deck_agents/" + f for f in ("__init__.py", "codex.py", "copilot.py", "opencode.py", "opencode_plugin.js")]
+    return ["deck_agents/" + f for f in ("__init__.py", "antigravity.py", "codex.py", "copilot.py", "grok.py", "opencode.py",
+                                         "opencode_plugin.js")]
 
 
 def run(pd, cmd, name, rest=()):
@@ -44,7 +53,7 @@ def run(pd, cmd, name, rest=()):
         if cmd == "bridge":
             return agent.bridge(pd)
         if list(rest[:1]) == ["--input"] and len(rest) == 2:
-            data = pd.read_json(rest[1], {})
+            data = dict(pd.read_json(rest[1], {}), received=int(pd.mtime(rest[1]) * 1000))
             pd.remove(rest[1])
         else:
             data = pd.read_stdin_json()
@@ -257,6 +266,133 @@ def poll(pd, cfg, sessions, deliver, still_open=lambda sid: True):
 
 
 # ---------------------------------------------------------------------------
+# Assistants whose hooks only report (Antigravity, Grok Build)
+#
+# Their hooks run in the background, so they can overtake each other, and some things call no
+# hook at all. So the live file also says where the session stands:
+#   at       when the last step happened, in ms
+#   turn     the assistant is working on a prompt
+#   busy     it, or a subagent or command it left running, is doing something: watch it
+#   waiting  the user has to answer on the computer. "hook" or "watch": who noticed
+#   doing    the current step, to show again after an answer
+# ---------------------------------------------------------------------------
+IDLE_END_S = 30 * 60  # without a process to look at: how long a quiet session stays
+BUSY_END_S = 3 * 3600
+
+
+@contextlib.contextmanager
+def one_at_a_time(pd):
+    """For reading a live file and writing it back. Windows runs these hooks one by one anyway."""
+    if not fcntl:
+        yield
+        return
+    pd.ensure_state_dir()
+    with open(os.path.join(pd.STATE_DIR, "live.lock"), "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def save_live(pd, live):
+    pd.write_json(live_path(pd, live["base"]["sid"]), {k: v for k, v in live.items() if k != "seen"})
+
+
+def is_alive(live):
+    if live.get("pid") and sys.platform != "win32":  # there, signal 0 is Ctrl+C
+        try:
+            os.kill(live["pid"], 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            pass
+        return True
+    return time.time() - live["seen"] < (BUSY_END_S if live.get("busy") else IDLE_END_S)
+
+
+def parent_pid():
+    """The process that ran background_command()."""
+    pid = os.environ.get("PLAYDECK_PARENT", "")
+    return int(pid) if pid.isdigit() and int(pid) > 1 else None
+
+
+def follow(pd, agent, data, at, cwd, ui="cli", pid=None, **more):
+    """One step in Claude Code's words: remember it, and show it on the deck. A session starts
+    with its first prompt; other steps of unknown sessions are ignored. Subagents' steps have
+    the session_id of the main one, and an agent_id."""
+    name, subagent = data["hook_event_name"], data.get("agent_id")
+    sid = deck_sid(agent, data["session_id"])
+    left = []
+    with one_at_a_time(pd):
+        live = pd.read_json(live_path(pd, sid), None)
+        new = not isinstance(live, dict) or not isinstance(live.get("base"), dict)
+        if new:
+            if subagent or name not in ("SessionStart", "UserPromptSubmit"):
+                return
+            live = {"agent": agent.ID, "id": data["session_id"], "pid": pid, "at": 0, "turn": False, "busy": False,
+                    "waiting": "", "doing": "", "base": base_fields(pd, agent, data["session_id"], cwd, ui, send=False)}
+            if pid:  # this window now shows another session, and nothing says that the last one ended
+                left = [s for s in live_sessions(pd).values()
+                        if s["agent"] == agent.ID and s.get("pid") == pid and not s.get("busy")]
+        if name == "SessionEnd":
+            forget(pd, sid)
+        else:
+            if name == "SubagentStop":
+                if live["turn"]:
+                    return
+                data = dict(data, hook_event_name="Stop")  # the last thing it was still doing
+            elif name == "SessionStart" and live["turn"]:
+                return  # overtaken by the prompt
+            if at >= live["at"]:
+                live.update(more, at=at, waiting="")
+                if name in ("Stop", "StopFailure", "Interrupt"):
+                    live.update(turn=False, busy=bool(data.get("still_busy")))
+                elif name == "SubagentStop":
+                    live["busy"] = False
+                elif name == "Notification":
+                    live["waiting"] = "hook"
+                elif name != "SessionStart":
+                    live["busy"] = True
+                    live["turn"] = live["turn"] or not subagent
+                    if name == "PreToolUse":
+                        live["doing"] = pd.describe_tool(data.get("tool_name", ""), data.get("tool_input"), cwd)[0]
+            save_live(pd, live)
+    for s in left:
+        pd.send("/api/event", dict(s["base"], ts=pd.now_ms(), st="end", txt=""))
+        forget(pd, s["base"]["sid"])
+    if new and name != "SessionStart":
+        push(pd)
+    pd.handle_event(data, dict(live["base"], ts=at), agent)
+    if name != "SessionEnd":
+        start_listener(pd)
+
+
+def notice(pd, live, state, text, **changes):
+    """Something that called no hook. Not if a hook ran since live was read."""
+    with one_at_a_time(pd):
+        now = pd.read_json(live_path(pd, live["base"]["sid"]), None)
+        if not isinstance(now, dict) or now.get("at") != live.get("at"):
+            return
+        save_live(pd, dict(now, **changes))
+    if state:
+        pd.event(dict(live["base"], ts=pd.now_ms()), state, text)
+
+
+def background_command(pd, agent, only_if=""):
+    """The hook command for these: it saves its input to a file, leaves the rest to a process in
+    the background and succeeds at once. The file's age says when the step happened.
+    only_if: a shell condition about "$f"."""
+    if sys.platform == "win32":
+        return runner_command(pd, agent)
+    run_sh = shlex.quote(os.path.join(pd.HELPER_DIR, "run.sh"))
+    return ('f=$(mktemp) || { cat >/dev/null; exit 0; }; cat >"$f"; { [ -f %s ] && %sPLAYDECK_PARENT=$PPID '
+            'sh %s hook --agent %s --input "$f"; rm -f "$f"; } >/dev/null 2>&1 </dev/null & exit 0'
+            % (run_sh, only_if and only_if + " && ", run_sh, agent.ID))
+
+
+def is_ours(agent, hook):
+    return isinstance(hook, dict) and "hook --agent " + agent.ID in str(hook.get("command", ""))
+
+
+# ---------------------------------------------------------------------------
 # Settings files of the assistants
 # ---------------------------------------------------------------------------
 class CantConnect(Exception):
@@ -305,11 +441,15 @@ def edit_json(pd, path, change):
 def pick(names):
     if names == ["all"]:
         return [a for a in ALL.values() if a.found()]
-    unknown = [n for n in names if n.lower() not in ALL]
+    unknown = [n for n in names if known(n) not in ALL]
     if unknown or not names:
         sys.exit("%sKnown assistants: %s, or \"all\" for those on this computer."
                  % ("Unknown: %s. " % ", ".join(unknown) if unknown else "", ", ".join(ALL)))
-    return [ALL[n.lower()] for n in dict.fromkeys(names)]
+    return [ALL[n] for n in dict.fromkeys(known(n) for n in names)]
+
+
+def known(name):
+    return ALIASES.get(name.lower(), name.lower())
 
 
 def heard_path(pd, agent):
@@ -339,9 +479,9 @@ def state(pd, agent):
 def cmd_agents(pd, _args):
     """Every assistant has hooks of its own, so each has its own line here."""
     claude = "connected" if pd.claude_connected() else "NOT connected" if pd.find_claude() else "not on this computer"
-    print("%-9s %-12s %s" % ("claude", "Claude Code", claude))
+    print("%-12s %-12s %s" % ("claude", "Claude Code", claude))
     for a in ALL.values():
-        print("%-9s %-12s %s" % (a.ID, a.NAME, state(pd, a)))
+        print("%-12s %-12s %s" % (a.ID, a.NAME, state(pd, a)))
     if claude == "NOT connected":
         print("To connect Claude Code: " + CLAUDE_STEPS)
     others = unconnected(pd)
@@ -356,8 +496,9 @@ CLAUDE_STEPS = ("it needs its plugin. Run \"claude plugin install playdeck --mar
 
 def take_names(args):
     """Setup's arguments: (assistants to connect, the rest). A pairing code is never one of these names."""
-    names = [a.lower() for a in args if a.lower() in ALL or a.lower() in ("claude", "all")]
-    return names, [a for a in args if a.lower() not in names]
+    def is_name(arg):
+        return known(arg) in ALL or arg.lower() in ("claude", "all")
+    return [known(a) for a in args if is_name(a)], [a for a in args if not is_name(a)]
 
 
 def unconnected(pd):
