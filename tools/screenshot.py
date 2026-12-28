@@ -5,7 +5,7 @@
     python3 screenshot.py "boot 700" a.png "boot 2500" b.png   # several in a row
 
 Arguments run in order: a name ending in .png saves a screenshot, anything else is sent
-as a debug command (see uiDebugCommand in firmware/claude-deck/src/ui.cpp):
+as a debug command (see uiDebugCommand in firmware/playdeck-ai/src/ui.cpp):
     boot [ms]           replay the boot animation, or freeze it at <ms>
     mood <name> [ms]    force a pet mood (idle thinking working attention done error
                         heart denied dizzy sleep happy), optionally frozen at <ms>; "mood off"

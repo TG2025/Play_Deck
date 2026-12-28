@@ -22,4 +22,4 @@ These are design trade-offs of the current firmware. They are documented here so
 - **Plain HTTP.** Requests between the computer and the deck are signed, so they can't be forged or changed, but they aren't encrypted. Someone on the same network can read the status text and the commands waiting for approval.
 - **The pairing code is the key.** Anyone who has it can send requests to the deck. It is stored in `~/.claude/playdeck/config.json` on the computer and in the device's flash.
 
-Playdeck AI's protections are described in [docs/claude-deck.md](docs/claude-deck.md#security).
+Playdeck AI's protections are described in [docs/playdeck-ai.md](docs/playdeck-ai.md#security).

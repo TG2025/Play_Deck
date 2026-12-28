@@ -24,7 +24,7 @@ There are two firmwares. They run on the same hardware and you switch between th
 | Firmware | What it does | Guide |
 |---|---|---|
 | **Music controller for Spotify** | Play, pause, skip, like and set the volume from your desk, with album art and track info on screen. Talks to the Spotify Web API over WiFi. | [docs/spotify.md](docs/spotify.md) |
-| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code): live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/claude-deck.md](docs/claude-deck.md) |
+| **Playdeck AI** | A companion for [Claude Code](https://claude.com/claude-code): live status, task progress and usage limits, physical buttons to approve permission requests, hold-to-talk, and a pet. | [docs/playdeck-ai.md](docs/playdeck-ai.md) |
 
 ## Get started
 
@@ -46,7 +46,7 @@ The release image also overwrites the area where the Playdeck AI firmware keeps 
 **Want to build it yourself?** Install [VS Code](https://code.visualstudio.com/) with the [PlatformIO](https://platformio.org/install/ide?install=vscode) extension, open `Play_Deck.code-workspace`, pick a firmware in the status bar and click Upload. Or from a terminal:
 
 ```
-cd firmware/spotify        # or firmware/claude-deck
+cd firmware/spotify        # or firmware/playdeck-ai
 pio run -t upload
 ```
 
@@ -66,7 +66,7 @@ There's an active, growing community on **[Discord](https://discord.com/invite/t
 
 ```
 firmware/spotify/       Music controller firmware (PlatformIO project)
-firmware/claude-deck/   Playdeck AI firmware (PlatformIO project)
+firmware/playdeck-ai/   Playdeck AI firmware (PlatformIO project)
 plugin/                 Claude Code plugin, the computer side of Playdeck AI
 tools/                  Desktop simulator of the deck, screenshot tool, logo converter
 docs/                   User guides, hardware reference, hacking guide
@@ -76,7 +76,7 @@ docs/                   User guides, hardware reference, hacking guide
 
 - [Hardware](docs/hardware.md): parts, pin assignments, how to build your own
 - [Music controller for Spotify](docs/spotify.md): setup, controls, troubleshooting, how it works
-- [Playdeck AI](docs/claude-deck.md): setup, controls, security, protocol
+- [Playdeck AI](docs/playdeck-ai.md): setup, controls, security, protocol
 - [Hacking guide](docs/hacking.md): building, where things live, common changes, releasing
 - [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A PlayDeck simulator for developing the Claude Code side without hardware.
 
-Implements the same signed HTTP API as firmware/claude-deck/src/deck_server.cpp
+Implements the same signed HTTP API as firmware/playdeck-ai/src/deck_server.cpp
 and prints what the device would show. Approval requests are answered from
 the keyboard (a = allow, s = allow for session, d = deny, t = terminal), or
 automatically with --auto. Type "send <sid> <text>" to queue a command for a

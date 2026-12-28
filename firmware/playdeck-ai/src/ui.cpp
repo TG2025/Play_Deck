@@ -1298,7 +1298,7 @@ const char* uiDebugCommand(const char* line) {
   } else if (!strcmp(cmd, "heap")) {
     snprintf(result, sizeof(result), "free %lu min %lu block %lu", (unsigned long)ESP.getFreeHeap(),
              (unsigned long)ESP.getMinFreeHeap(), (unsigned long)ESP.getMaxAllocHeap());
-#ifdef DECK_DEV  // capture/test commands that act on the deck: dev build only (env claude_deck_dev)
+#ifdef DECK_DEV  // capture/test commands that act on the deck: dev build only (env playdeck_ai_dev)
   } else if (!strcmp(cmd, "clock")) {  // clock freeze | clock +<ms> | clock off (frame-by-frame captures)
     if (!strcmp(arg, "freeze")) { deckClockNow = millis(); deckClockFrozen = true; }
     else if (!strcmp(arg, "off")) { deckClockFrozen = false; deckWallBase = 0; }

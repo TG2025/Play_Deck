@@ -43,7 +43,7 @@ class Case(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.home, True)
         self.state = os.path.join(self.home, ".claude", "playdeck")
         env = {"HOME": self.home, "USERPROFILE": self.home, "PLAYDECK_HOME": self.state,
-               "CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude")}
+               "CLAUDE_CONFIG_DIR": os.path.join(self.home, ".claude"), "CLAUDE_CODE_ENTRYPOINT": "cli"}
         patch = mock.patch.dict(os.environ, env)
         patch.start()
         self.addCleanup(patch.stop)
@@ -364,6 +364,53 @@ class Approvals(Case):
         self.hook("SessionEnd")
         self.finish(t1, t2)
         self.assertEqual((self.printed, mock_device.permissions, self.notes()), ([], {}, []))
+
+
+class Gauges(Case):
+    """Context and plan limits in VS Code, which doesn't run the status line."""
+
+    def setUp(self):
+        super().setUp()
+        self.pd.pair_with(self.host, CODE)
+        self.base = self.pd.base_fields({"session_id": "s5", "cwd": "/x"})
+        self.base["ui"] = "vscode"
+
+    def claude_saw(self, five_hour, seven_day, age=0):
+        resets = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 3600))
+        self.pd.write_json(os.path.join(self.home, ".claude", ".claude.json"), {"cachedUsageUtilization": {
+            "fetchedAtMs": (time.time() - age) * 1000,
+            "utilization": {"five_hour": {"utilization": five_hour, "resets_at": resets},
+                            "seven_day": {"utilization": seven_day, "resets_at": None}, "seven_day_opus": None}}})
+
+    def sent(self):
+        return [r["req"] for r in mock_device.log_lines if r["path"] == "/api/status"]
+
+    def test_plan_limits_are_refreshed_by_claude_code(self):
+        self.claude_saw(10, 1, age=600)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_EXECPATH": "/x/claude"}), \
+                mock.patch.object(self.pd.subprocess, "run", side_effect=lambda *a, **k: self.claude_saw(90, 1)) as run:
+            self.pd.push_limits(self.base)
+            self.pd.push_limits(self.base)  # fresh enough: doesn't ask again
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(run.call_args[0][0][:3], ["/x/claude", "-p", "/usage"])
+        self.assertEqual([(r["h5"], r["d7"]) for r in self.sent()], [(90, 1)] * 2)
+        self.assertAlmostEqual(self.sent()[0]["h5r"], 3600, delta=5)
+        self.assertNotIn("d7r", self.sent()[0])
+
+    def test_no_plan_limits_with_an_api_key(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_EXECPATH": "/x/claude"}), \
+                mock.patch.object(self.pd.subprocess, "run"):
+            self.pd.push_limits(self.base)
+        self.assertEqual(self.sent(), [])
+
+    def test_context_is_a_percentage_of_the_models_window(self):
+        transcript = os.path.join(self.home, "t.jsonl")
+        with open(transcript, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"type": "assistant", "message": {"model": "m", "usage": {
+                "input_tokens": 50000, "cache_read_input_tokens": 200000}}}) + "\n")
+        self.pd.push_context({"transcript_path": transcript, "context_window": {"context_window_size": 1000000}},
+                             self.base)
+        self.assertEqual((self.sent()[0]["ctx"], self.sent()[0].get("ctxk")), (25, None))
 
 
 class Settings(Case):

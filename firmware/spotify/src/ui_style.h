@@ -1,5 +1,5 @@
 // Colours and web accent of the setup / boot screens. Same palette as Playdeck AI
-// firmware (firmware/claude-deck/src/ui.cpp), so both look like one product.
+// firmware (firmware/playdeck-ai/src/ui.cpp), so both look like one product.
 #pragma once
 #include <Arduino.h>
 

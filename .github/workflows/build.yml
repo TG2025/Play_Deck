@@ -22,8 +22,8 @@ jobs:
         include:
           - name: spotify
             env: playdeck
-          - name: claude-deck
-            env: claude_deck
+          - name: playdeck-ai
+            env: playdeck_ai
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

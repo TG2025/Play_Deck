@@ -1,12 +1,12 @@
 name: Release
 
-# Runs when a firmware tag is pushed: spotify-v1.2.3 or claude-deck-v1.2.3.
+# Runs when a firmware tag is pushed: spotify-v1.2.3 or playdeck-ai-v1.2.3.
 # Builds that firmware with the version compiled in and publishes a GitHub release.
 on:
   push:
     tags:
       - "spotify-v*"
-      - "claude-deck-v*"
+      - "playdeck-ai-v*"
 
 permissions:
   contents: write        # create the release
@@ -28,7 +28,7 @@ jobs:
         run: |
           case "$TAG" in
             spotify-v*)     name=spotify;     env=playdeck;    title="Music controller for Spotify" ;;
-            claude-deck-v*) name=claude-deck; env=claude_deck; title="Playdeck AI" ;;
+            playdeck-ai-v*) name=playdeck-ai; env=playdeck_ai; title="Playdeck AI" ;;
             *) echo "Unexpected tag $TAG"; exit 1 ;;
           esac
           version="${TAG#"$name"-v}"
@@ -38,6 +38,7 @@ jobs:
           previous="$(git tag --list "$name-v*" --sort=-v:refname | grep -vx "$TAG" | head -n 1 || true)"
           {
             echo "name=$name"
+            echo "file=playdeck-${name#playdeck-}-$version.bin"
             echo "env=$env"
             echo "title=$title"
             echo "version=$version"
@@ -57,13 +58,14 @@ jobs:
       - name: Build
         env:
           NAME: ${{ steps.meta.outputs.name }}
+          FILE: ${{ steps.meta.outputs.file }}
           ENV: ${{ steps.meta.outputs.env }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           export PLATFORMIO_BUILD_FLAGS="-DFW_VERSION=\\\"$VERSION\\\""
           pio run -d "firmware/$NAME" -e "$ENV"
           mkdir dist
-          cp "firmware/$NAME/.pio/build/$ENV/firmware.factory.bin" "dist/playdeck-$NAME-$VERSION.bin"
+          cp "firmware/$NAME/.pio/build/$ENV/firmware.factory.bin" "dist/$FILE"
           cd dist && sha256sum ./*.bin | sed 's# \./# #' > SHA256SUMS.txt && cat SHA256SUMS.txt
 
       - uses: actions/attest-build-provenance@v4
@@ -74,12 +76,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          NAME: ${{ steps.meta.outputs.name }}
+          FILE: ${{ steps.meta.outputs.file }}
           TITLE: ${{ steps.meta.outputs.title }}
           VERSION: ${{ steps.meta.outputs.version }}
           PREVIOUS: ${{ steps.meta.outputs.previous }}
         run: |
-          file="playdeck-$NAME-$VERSION.bin"
+          file="$FILE"
           {
             echo "Flash \`$file\` at address 0x0:"
             echo
