@@ -582,9 +582,50 @@ def now_ms():
     return int(time.time() * 1000)
 
 
+TITLE_TAIL = 4 * 1024 * 1024
+
+
+def session_title(transcript_path):
+    """The chat's name as Claude Code lists it: the user's own (/rename), else the one Claude gave
+    it after the first prompt, else "". Claude Code repeats it in the transcript as that grows, so
+    the file's tail nearly always has it."""
+    try:
+        with open(transcript_path, "rb") as f:
+            size = f.seek(0, 2)
+            f.seek(max(0, size - TITLE_TAIL))
+            title = find_title(f.read())
+            if not title and size > TITLE_TAIL:
+                f.seek(0)
+                title = find_title(f.read())
+            return title
+    except (OSError, TypeError):
+        return ""
+
+
+def find_title(raw):
+    for kind, key in ((b"custom-title", "customTitle"), (b"ai-title", "aiTitle")):
+        end = len(raw)
+        while True:
+            at = raw.rfind(b'"%s"' % kind, 0, end)
+            if at < 0:
+                break
+            start = raw.rfind(b"\n", 0, at) + 1
+            stop = raw.find(b"\n", at)
+            end = start
+            try:
+                o = json.loads(raw[start:stop if stop >= 0 else len(raw)].decode("utf-8", "replace"))
+            except ValueError:
+                continue  # cut off, or still being written
+            if isinstance(o, dict) and o.get("type") == kind.decode() and o.get(key):
+                return str(o[key])
+    return ""
+
+
 def base_fields(data):
     sid = str(data.get("session_id", "unknown"))[:8]
-    proj = os.path.basename(data.get("cwd") or "") or "Claude Code"
+    # "proj" is the name the deck shows: the chat's, or the folder's until the chat has one
+    proj = (one_line(session_title(data.get("transcript_path")), 26)
+            or one_line(os.path.basename(data.get("cwd") or ""), 26) or "Claude Code")
     # ts doubles as the deck's clock source; tz is the local UTC offset in seconds
     tz = int(time.localtime().tm_gmtoff or 0)
     # The VS Code extension and the terminal use different voice keys (see push_prompts)
@@ -592,7 +633,7 @@ def base_fields(data):
     # outside macOS it's Ctrl+D, which exits Claude Code there.
     entrypoint = os.environ.get("CLAUDE_CODE_ENTRYPOINT", "")
     ui = "vscode" if "vscode" in entrypoint or "desktop" in entrypoint else "cli"
-    return {"sid": sid, "ts": now_ms(), "tz": tz, "proj": one_line(proj, 26), "ui": ui}
+    return {"sid": sid, "ts": now_ms(), "tz": tz, "proj": proj, "ui": ui}
 
 
 def event(base, state, text):
@@ -901,8 +942,7 @@ def cmd_wait(_args):
         return  # Claude is continuing on its own; the next Stop starts a waiter
     if not load_config() or foreign_host(data) or one_off_run():
         return
-    base = base_fields(data)
-    sid = base["sid"]
+    sid = base_fields(data)["sid"]
     me = "%d %f" % (os.getpid(), time.time())
     pidfile = waiter_path(sid)
 
@@ -932,7 +972,7 @@ def cmd_wait(_args):
             busy = mtime(turn_path(sid)) > start  # the user typed in the terminal
             if not has_statusline and time.time() - limits_sent > (LIMITS_BUSY_S if busy else LIMITS_IDLE_S):
                 limits_sent = time.time()
-                push_limits(base)
+                push_limits(base_fields(data))  # the chat may have got its name meanwhile
             if busy:
                 if time.time() - pinged >= BUSY_PING_S:
                     call(cfg, "/api/ping", {"sid": sid})
@@ -940,14 +980,14 @@ def cmd_wait(_args):
                 continue
             r = call(cfg, "/api/cmd/take", {"sid": sid})
             if r.get("known") is False:  # the deck restarted
-                call(cfg, "/api/event", dict(base, ts=now_ms(), st="idle", txt="Session open"))
+                call(cfg, "/api/event", dict(base_fields(data), st="idle", txt="Session open"))
                 limits_sent = 0
             cmd = r.get("cmd")
         except DeckError as e:
             time.sleep(30 if isinstance(e, CodeRejected) else 5)
             continue
         if cmd:
-            event(base, "thinking", cmd)
+            event(base_fields(data), "thinking", cmd)
             try:
                 os.remove(pidfile)
             except OSError:

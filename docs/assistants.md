@@ -197,7 +197,7 @@ In `~/.claude/playdeck/config.json`, per assistant:
 
 ## Privacy
 
-The deck gets what its screen shows: the project folder's name, the first words of your prompt and of the reply, the current step, commands waiting for approval, tasks, and usage. It never gets your account's name or email address, or the rest of the conversation. Everything stays on your network; see [Security](playdeck-ai.md#security).
+The deck gets what its screen shows: the name of the chat (Claude Code) or of the project folder, the first words of your prompt and of the reply, the current step, commands waiting for approval, tasks, and usage. It never gets your account's name or email address, or the rest of the conversation. Everything stays on your network; see [Security](playdeck-ai.md#security).
 
 ## If something doesn't show
 

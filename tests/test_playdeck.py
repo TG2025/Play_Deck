@@ -406,6 +406,39 @@ class ForeignHosts(Case):
         self.assertEqual(self.sent({}), 1)
 
 
+class ChatNames(Case):
+    """The deck shows the chat's name, and the folder's while it has none."""
+
+    def proj(self, *lines, **data):
+        path = os.path.join(self.home, "chat.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(line if isinstance(line, str) else json.dumps(line) for line in lines))
+        return self.pd.base_fields(dict({"session_id": "s1", "cwd": "/x/TG", "transcript_path": path}, **data))["proj"]
+
+    AI = {"type": "ai-title", "aiTitle": "Chat session naming", "sessionId": "s1"}
+    OWN = {"type": "custom-title", "customTitle": "My chat", "sessionId": "s1"}
+
+    def test_the_users_own_name_comes_first(self):
+        self.assertEqual(self.proj(self.AI), "Chat session naming")
+        self.assertEqual(self.proj(self.OWN, self.AI), "My chat")
+        self.assertEqual(self.proj(self.AI, dict(self.AI, aiTitle="Newer")), "Newer")
+
+    def test_the_folder_until_there_is_a_name(self):
+        self.assertEqual(self.proj({"type": "user"}), "TG")
+        self.assertEqual(self.proj(transcript_path="/nowhere"), "TG")
+        self.assertEqual(self.proj(transcript_path=None), "TG")
+        self.assertEqual(self.proj(dict(self.AI, aiTitle="\u8a2d\u5b9a")), "TG")  # nothing the deck's font has
+        self.assertEqual(self.proj(cwd=""), "Claude Code")
+
+    def test_only_real_entries_count(self):
+        quoted = {"type": "user", "message": {"content": [json.dumps(self.OWN), "ai-title"]}, "x": "custom-title"}
+        self.assertEqual(self.proj(self.AI, quoted, '{"type":"ai-title","aiTi'), "Chat session naming")
+
+    def test_a_name_far_back_is_found(self):
+        with mock.patch.object(self.pd, "TITLE_TAIL", 50):
+            self.assertEqual(self.proj(self.AI, {"type": "user", "text": "x" * 500}), "Chat session naming")
+
+
 class Gauges(Case):
     """Context and plan limits in VS Code, which doesn't run the status line."""
 
